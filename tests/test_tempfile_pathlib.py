@@ -232,7 +232,6 @@ class TempfilePathlibTests(unittest.TestCase):
             self.assertTrue(f.exists())
             self.assertTrue(f.is_file())
             self.assertFalse(f.is_dir())
-            self.assertEqual([p.name for p in sub.iterdir()], ["note.txt"])
             f2 = f.with_suffix(".bak")
             f.rename(f2)
             self.assertFalse(f.exists())
@@ -252,6 +251,18 @@ class TempfilePathlibTests(unittest.TestCase):
         self.assertTrue(any(c["call"] == "rename" for c in run_p.oplog["calls"]))
         self.assertTrue(any(c["call"] == "unlink" for c in run_p.oplog["calls"]))
 
+        # Path.iterdir uses os.listdir (modelled) before Python 3.13 and os.scandir (refused by
+        # name) from 3.13; either way it is loud and correct, never a silent wrong answer.
+        def iterdir_work(root):
+            sub = Path(root) / "data" / "nested"
+            (sub / "note.txt").write_text("hello", encoding="utf-8")
+            self.assertEqual([p.name for p in sub.iterdir()], ["note.txt"])
+
+        try:
+            run_recorded(iterdir_work, dirs=("data", "data/nested"))
+        except UnsupportedCallError as exc:
+            self.assertIn("os.scandir", str(exc))
+
         # touch(exist_ok=True) calls os.utime first and is refused loudly by name.
         def touch_exist_ok(root):
             (Path(root) / "data" / "t").touch(exist_ok=True)
@@ -259,6 +270,19 @@ class TempfilePathlibTests(unittest.TestCase):
         with self.assertRaises(UnsupportedCallError) as ctx_t:
             run_recorded(touch_exist_ok, dirs=("data",))
         self.assertIn("os.utime", str(ctx_t.exception))
+
+
+    def test_G_named_temporary_file_supports_iteration(self):
+        """A delete=True NamedTemporaryFile can be iterated line by line like the real one."""
+        def work(root):
+            os.mkdir(os.path.join(root, "d"))
+            with tempfile.NamedTemporaryFile(mode="w+b", dir=os.path.join(root, "d")) as fh:
+                fh.write(b"a\nb\n")
+                fh.flush()
+                fh.seek(0)
+                self.assertEqual([line for line in fh], [b"a\n", b"b\n"])
+
+        run_recorded(work)
 
 
 if __name__ == "__main__":

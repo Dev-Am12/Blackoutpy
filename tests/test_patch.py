@@ -213,12 +213,9 @@ class PatchTests(unittest.TestCase):
             self.assertIsNotNone(neg_ctx.exception.errno)
 
         run = run_recorded(work, dirs=["d"], files={"d/f": b"abcdef"})
+        outside = os.path.join(tempfile.gettempdir(), "blackoutpy_outside_trunc")
         with self.assertRaises(UnsupportedCallError):
-            run_recorded(
-                lambda _root: os.truncate(
-                    os.path.join(tempfile.gettempdir(), "blackoutpy_outside_trunc"), 0
-                )
-            )
+            run_recorded(lambda _root: os.truncate(outside, 0))
         self.assertEqual(
             run.oplog["calls"],
             [

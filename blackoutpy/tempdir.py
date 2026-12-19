@@ -68,6 +68,9 @@ class _DeleteOnCloseWrapper:
         finally:
             self._unlink_once()
 
+    def __iter__(self):
+        return iter(self._inner)
+
     def __getattr__(self, attr):
         return getattr(self._inner, attr)
 
