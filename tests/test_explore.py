@@ -81,7 +81,7 @@ class ExploreTests(unittest.TestCase):
                 f.write(b"1")
 
         def bad_check(root, _acked):
-            os.truncate(os.path.join(root, "a"), 0)
+            os.link(os.path.join(root, "a"), os.path.join(root, "b"))
 
         with self.assertRaises(UnsupportedCallError):
             explore(work, bad_check)

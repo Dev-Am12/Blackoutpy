@@ -123,6 +123,9 @@ def _gen_stream_step(rng, slot, is_bin):
     return {"op": choice, "slot": slot}
 
 
+APPEND_FDS = set()
+
+
 def _gen_fd_step(rng, fd_slot):
     choice = rng.choices(
         ("os_write", "os_read", "os_lseek", "os_fsync", "os_ftruncate", "os_pread", "os_pwrite", "os_close"),
@@ -204,8 +207,10 @@ def _update_model_state(step, known_files, open_streams, open_fds):
         if "O_CREAT" in step["flags"] and step["path"] not in DIR_NAMES:
             known_files.add(step["path"])
         open_fds[step["fd"]] = step["path"]
+        (APPEND_FDS.add if "O_APPEND" in step["flags"] else APPEND_FDS.discard)(step["fd"])
     elif op == "os_close":
         open_fds.pop(step["fd"], None)
+        APPEND_FDS.discard(step["fd"])
     elif op in ("replace", "rename"):
         if step["src"] in known_files:
             known_files.discard(step["src"])
@@ -246,6 +251,8 @@ def _candidate_step(rng, next_slot, next_fd, known_files, open_streams, open_fds
         fd_slot = rng.choice(sorted(open_fds))
         step = _gen_fd_step(rng, fd_slot)
         if step["op"] == "os_lseek" and open_fds[fd_slot] in DIR_NAMES:
+            return {"op": "os_close", "fd": fd_slot}
+        if step["op"] == "os_pwrite" and fd_slot in APPEND_FDS:
             return {"op": "os_close", "fd": fd_slot}
         return step
     return _gen_namespace_step(rng, known_files)

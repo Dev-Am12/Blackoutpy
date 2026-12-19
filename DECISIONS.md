@@ -373,3 +373,11 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Emulating Windows's silent no-op for `os.truncate(file, -1)` or same-size `ftruncate` on read-only descriptors: rejected because negative sizes are invalid and POSIX checks writability regardless of size (`win_os_ftruncate_same_size_on_rdonly` is recorded as a platform-scoped `KNOWN_DIVERGENCES` entry on Windows).
   - Changing `FakeFds.ftruncate` to `EACCES` on Windows: rejected because `VirtualRaw` and `tests/test_fds.py` expect `EBADF` on `FakeFds.ftruncate`.
 - **Consequences:** `os.truncate` and `os.ftruncate` now record `truncate` calls identically to `f.truncate()`, `os.fdopen` is tested with twins, and conformance covers the new calls on POSIX (while `os_pread`/`os_pwrite` on Linux/macOS CI must verify `pwrite` on `O_APPEND` and `ftruncate(ro_fd)` errno on macOS).
+
+## D-41: Refuse os.pwrite on append descriptors and order ftruncate errors by access mode
+
+Context: the Linux conformance run of step 3.1a showed two divergences that the Windows host could not see. First, `os.ftruncate` on a read-only directory descriptor answers EINVAL on Linux while the simulator answered EISDIR. Second, `os.pwrite` on a descriptor opened with `O_APPEND` appends at the end of the file on Linux and ignores the offset, while other systems honour the offset; D-40 stated the opposite for Linux.
+
+Decision: `FakeFds.truncate` checks the access mode before the directory check, so a read-only descriptor of any kind fails like any read-only descriptor on the host platform. `FakeFds.pwrite` on an append descriptor is refused by name through `raise_tool_error`; the conformance generator never emits `os_pwrite` on an append descriptor. This supersedes the `pwrite` part of D-40.
+
+Rejected alternatives: matching Linux only (the verdict would depend on the judge's operating system); matching the offset-honouring behaviour only (wrong on Linux, the most common judge platform).

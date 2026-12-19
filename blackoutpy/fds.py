@@ -257,11 +257,11 @@ class FakeFds:
             raise TypeError(f"length must be an int, got {type(length).__name__}")
         if length < 0:
             raise _os_error(errno.EINVAL)
-        if entry.is_dir:
-            raise _os_error(errno.EISDIR, entry.path)
         if not entry.writable:
             ro_errno = errno.EACCES if os.name == "nt" else errno.EINVAL
             raise _os_error(ro_errno)
+        if entry.is_dir:
+            raise _os_error(errno.EISDIR, entry.path)
         self._vfs.truncate(entry.inode, length)
 
     def pread(self, fd, n, offset):
@@ -288,6 +288,8 @@ class FakeFds:
             raise _os_error(errno.EINVAL)
         if not entry.writable:
             raise _os_error(errno.EBADF)
+        if entry.append:
+            raise_tool_error(VfsUnsupportedError("`os.pwrite` on a descriptor opened with O_APPEND is not supported inside a checked save: Linux appends and ignores the offset, other systems write at the offset; use os.write, or open the file without O_APPEND"))
         return self._vfs.write(entry.inode, offset, data)
 
     def fsync(self, fd):

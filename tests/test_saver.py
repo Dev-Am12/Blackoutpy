@@ -80,7 +80,7 @@ class SaverTests(unittest.TestCase):
             raise RuntimeError("save boom")
 
         def save_truncate(path, value):
-            os.truncate(path, 0)
+            os.link(path, path + ".x")
 
         def save_nowhere(path, value):
             return None
@@ -100,7 +100,7 @@ class SaverTests(unittest.TestCase):
 
         with self.assertRaises(UnsupportedCallError) as ctx:
             check_saver(save_truncate, gallery.load, {"a": 1}, {"a": 2})
-        self.assertIn("os.truncate", str(ctx.exception))
+        self.assertIn("os.link", str(ctx.exception))
         self.assertNotIn("Traceback", str(ctx.exception))
 
         with self.assertRaises(WorkloadError) as ctx:

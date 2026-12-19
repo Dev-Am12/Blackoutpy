@@ -354,6 +354,8 @@ class FakeFdsTests(unittest.TestCase):
                 with open(real_path, "wb") as fh:
                     fh.write(b"0123456789")
                 rfd = os.open(real_path, os.O_RDWR)
+                vfs = Vfs(files={"f": b"0123456789"})
+                fds = FakeFds(vfs)
                 fd2 = fds.open_path("f", os.O_RDWR)
                 try:
                     os.lseek(rfd, 2, os.SEEK_SET)
@@ -366,6 +368,48 @@ class FakeFdsTests(unittest.TestCase):
                     os.close(rfd)
                     fds.close(fd2)
         model.load_oplog(vfs.oplog())
+
+
+    def test_truncate_on_readonly_directory_descriptor_matches_readonly_file(self):
+        """A read-only directory descriptor fails ftruncate like any read-only descriptor."""
+        vfs = Vfs(dirs=["d"], files={"d/f": b"abc"})
+        fds = FakeFds(vfs)
+        dir_fd = fds.open_path("d", os.O_RDONLY)
+        file_fd = fds.open_path("d/f", os.O_RDONLY)
+        try:
+            with self.assertRaises(OSError) as dir_ctx:
+                fds.truncate(dir_fd, 0)
+            with self.assertRaises(OSError) as file_ctx:
+                fds.truncate(file_fd, 0)
+            self.assertEqual(dir_ctx.exception.errno, file_ctx.exception.errno)
+            if os.name != "nt":
+                real_fd = os.open(tempfile.gettempdir(), os.O_RDONLY)
+                try:
+                    with self.assertRaises(OSError) as real_ctx:
+                        os.ftruncate(real_fd, 0)
+                finally:
+                    os.close(real_fd)
+                self.assertEqual(dir_ctx.exception.errno, real_ctx.exception.errno)
+        finally:
+            fds.close(dir_fd)
+            fds.close(file_fd)
+
+    def test_pwrite_on_append_descriptor_is_refused_by_name(self):
+        """pwrite semantics on O_APPEND differ by operating system, so it is refused."""
+        from blackoutpy.errors import UnsupportedCallError
+
+        vfs = Vfs(files={"f": b"abc"})
+        fds = FakeFds(vfs)
+        append_fd = fds.open_path("f", os.O_RDWR | os.O_APPEND)
+        plain_fd = fds.open_path("f", os.O_RDWR)
+        try:
+            with self.assertRaises(UnsupportedCallError) as ctx:
+                fds.pwrite(append_fd, b"Z", 1)
+            self.assertIn("`os.pwrite` on a descriptor opened with O_APPEND", str(ctx.exception))
+            self.assertEqual(fds.pwrite(plain_fd, b"Z", 1), 1)
+        finally:
+            fds.close(append_fd)
+            fds.close(plain_fd)
 
 
 if __name__ == "__main__":
