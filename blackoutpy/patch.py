@@ -6,6 +6,7 @@ and installs no locks.
 """
 
 import builtins
+import errno
 import io
 import ntpath
 import os
@@ -16,6 +17,7 @@ from blackoutpy.errors import (
     raise_tool_error,
     record_tool_error,
 )
+from blackoutpy.model import split_path
 from blackoutpy.rawio import open_virtual
 from blackoutpy.readcalls import READ_MODELED_NAMES, build_read_replacements
 from blackoutpy.vfs import VfsUnsupportedError
@@ -24,8 +26,6 @@ from blackoutpy.vfs import VfsUnsupportedError
 DEFAULT_ROOT = r"Z:\__blackoutpy__\root" if os.name == "nt" else "/__blackoutpy__/root"
 
 _REFUSED_SPEC = (
-    ("os.truncate", "open the file and call f.truncate(size)"),
-    ("os.ftruncate", "call f.truncate(size) on an open file object"),
     ("os.link", "hard links are not modelled; copy or use os.replace"),
     ("os.symlink", "symlinks are not modelled; use a regular file path"),
     ("os.sendfile", "read and write in chunks through open()"),
@@ -74,6 +74,10 @@ _MODELED_NAMES = (
     "os.lseek",
     "os.fsync",
     *(("os.fdatasync",) if hasattr(os, "fdatasync") else ()),
+    "os.ftruncate",
+    "os.truncate",
+    *(("os.pread",) if hasattr(os, "pread") else ()),
+    *(("os.pwrite",) if hasattr(os, "pwrite") else ()),
     "os.replace",
     "os.rename",
     "os.unlink",
@@ -246,6 +250,47 @@ def _build_replacements(vfs, fds, root, orig):
     def _os_fdatasync(fd):
         return fds.fdatasync(fd) if fds.is_fake(fd) else orig["os.fdatasync"](fd)
 
+    def _os_ftruncate(fd, length):
+        return fds.truncate(fd, length) if fds.is_fake(fd) else orig["os.ftruncate"](fd, length)
+
+    def _os_truncate(path, length):
+        if isinstance(path, int) and not isinstance(path, bool):
+            if fds.is_fake(path):
+                return fds.truncate(path, length)
+            return orig["os.truncate"](path, length)
+        rel = map_path(path, root)
+        if rel is None:
+            _reject_outside(path, root)
+        caller = os.fspath(path)
+        if isinstance(length, bool) or not isinstance(length, int):
+            raise TypeError(f"length must be an int, got {type(length).__name__}")
+        if length < 0:
+            raise OSError(errno.EINVAL, os.strerror(errno.EINVAL), caller)
+        if rel == "":
+            raise OSError(errno.EISDIR, os.strerror(errno.EISDIR), caller)
+        parent, _ = split_path(rel)
+        if parent != "":
+            cur = ""
+            for part in parent.split("/"):
+                cur = part if cur == "" else f"{cur}/{part}"
+                found = vfs.lookup(cur)
+                if found is None:
+                    raise OSError(errno.ENOENT, os.strerror(errno.ENOENT), caller)
+                if found[0] != "dir":
+                    raise OSError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), caller)
+        entry = vfs.lookup(rel)
+        if entry is None:
+            raise OSError(errno.ENOENT, os.strerror(errno.ENOENT), caller)
+        if entry[0] == "dir":
+            raise OSError(errno.EISDIR, os.strerror(errno.EISDIR), caller)
+        vfs.truncate(entry[1], length)
+
+    def _os_pread(fd, n, offset):
+        return fds.pread(fd, n, offset) if fds.is_fake(fd) else orig["os.pread"](fd, n, offset)
+
+    def _os_pwrite(fd, data, offset):
+        return fds.pwrite(fd, data, offset) if fds.is_fake(fd) else orig["os.pwrite"](fd, data, offset)
+
     def _make_rename(call_name):
         def _rename(src, dst, *, src_dir_fd=None, dst_dir_fd=None):
             if src_dir_fd is not None:
@@ -303,6 +348,8 @@ def _build_replacements(vfs, fds, root, orig):
         "os.write": _os_write,
         "os.lseek": _os_lseek,
         "os.fsync": _os_fsync,
+        "os.ftruncate": _os_ftruncate,
+        "os.truncate": _os_truncate,
         "os.replace": _make_rename("os.replace"),
         "os.rename": _make_rename("os.rename"),
         "os.unlink": _make_single_path("os.unlink", "unlink"),
@@ -312,6 +359,10 @@ def _build_replacements(vfs, fds, root, orig):
     }
     if "os.fdatasync" in orig:
         replacements["os.fdatasync"] = _os_fdatasync
+    if "os.pread" in orig:
+        replacements["os.pread"] = _os_pread
+    if "os.pwrite" in orig:
+        replacements["os.pwrite"] = _os_pwrite
     replacements.update(build_read_replacements(vfs, fds, root, orig, map_path))
     for name, alt in REFUSED.items():
         replacements[name] = _make_refused(name, alt)

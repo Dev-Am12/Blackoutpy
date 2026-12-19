@@ -115,8 +115,9 @@ Verdicts:
   are absent, while `shutil.copyfile` on POSIX is refused because it calls `os.sendfile`.
 - `fsync` failure (`EIO`) is not injected yet during `run_recorded` or CLI runs.
 - Save functions that read files other than through the supported intercepted calls (`open`, `io.open`, `os.open`,
-  `os.read`, `os.write`, `os.lseek`, `os.fsync`, `os.fdatasync`, `os.replace`, `os.rename`, `os.unlink`, `os.remove`,
-  `os.mkdir`, `os.rmdir`, `os.makedirs`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`, `os.access`, and
+  `os.fdopen`, `os.read`, `os.write`, `os.pread`/`os.pwrite` on POSIX, `os.lseek`, `os.truncate`, `os.ftruncate`,
+  `os.fsync`, `os.fdatasync`, `os.replace`, `os.rename`, `os.unlink`, `os.remove`, `os.mkdir`, `os.rmdir`,
+  `os.makedirs`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`, `os.access`, and
   `os.path.{exists,lexists,isfile,isdir,islink,getsize}`).
 
 ## Decisions

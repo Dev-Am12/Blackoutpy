@@ -270,6 +270,103 @@ class FakeFdsTests(unittest.TestCase):
                 fds.close(fake_fd)
         model.load_oplog(vfs.oplog())
 
+    def test_truncate_method_matches_real_os(self):
+        """FakeFds.truncate matches real os.ftruncate on shrink, grow, position, ro, and neg."""
+        flags_rw = os.O_RDWR | getattr(os, "O_BINARY", 0)
+        flags_ro = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            real_path = os.path.join(tmp, "f")
+            with open(real_path, "wb") as fh:
+                fh.write(b"ABCDEF")
+            vfs = Vfs(files={"f": b"ABCDEF"})
+            fds = FakeFds(vfs)
+
+            real_rw = os.open(real_path, flags_rw)
+            fake_rw = fds.open_path("f", flags_rw)
+            real_ro = os.open(real_path, flags_ro)
+            fake_ro = fds.open_path("f", flags_ro)
+            try:
+                os.lseek(real_rw, 2, os.SEEK_SET)
+                fds.lseek(fake_rw, 2, os.SEEK_SET)
+
+                # Grow with zeros without moving position.
+                self.assertEqual(fds.truncate(fake_rw, 10), os.ftruncate(real_rw, 10))
+                self.assertEqual(
+                    fds.lseek(fake_rw, 0, os.SEEK_CUR), os.lseek(real_rw, 0, os.SEEK_CUR)
+                )
+                with open(real_path, "rb") as fh:
+                    real_bytes = fh.read()
+                self.assertEqual(vfs.read(1, 0, vfs.size(1)), real_bytes)
+
+                # Shrink without moving position.
+                self.assertEqual(fds.truncate(fake_rw, 3), os.ftruncate(real_rw, 3))
+                with open(real_path, "rb") as fh:
+                    real_bytes = fh.read()
+                self.assertEqual(vfs.read(1, 0, vfs.size(1)), real_bytes)
+                self.assertEqual(
+                    fds.lseek(fake_rw, 0, os.SEEK_CUR), os.lseek(real_rw, 0, os.SEEK_CUR)
+                )
+
+                # Read-only descriptor errno matches the real OS live.
+                with self.assertRaises(OSError) as r_ro:
+                    os.ftruncate(real_ro, 1)
+                with self.assertRaises(OSError) as f_ro:
+                    fds.truncate(fake_ro, 1)
+                self.assertEqual(f_ro.exception.errno, r_ro.exception.errno)
+
+                # Negative length errno matches the real OS live.
+                with self.assertRaises(OSError) as r_neg:
+                    os.ftruncate(real_rw, -1)
+                with self.assertRaises(OSError) as f_neg:
+                    fds.truncate(fake_rw, -1)
+                self.assertEqual(f_neg.exception.errno, r_neg.exception.errno)
+            finally:
+                for rfd in (real_rw, real_ro):
+                    os.close(rfd)
+                for ffd in (fake_rw, fake_ro):
+                    fds.close(ffd)
+        model.load_oplog(vfs.oplog())
+
+    def test_pread_and_pwrite_preserve_position(self):
+        """FakeFds.pread and pwrite do not move cursor and match real POSIX where available."""
+        vfs = Vfs(files={"f": b"0123456789"})
+        fds = FakeFds(vfs)
+        fd = fds.open_path("f", os.O_RDWR)
+        try:
+            self.assertEqual(fds.lseek(fd, 1, os.SEEK_SET), 1)
+            self.assertEqual(fds.pread(fd, 3, 4), b"456")
+            self.assertEqual(fds.lseek(fd, 0, os.SEEK_CUR), 1)
+            self.assertEqual(fds.pwrite(fd, b"XY", 6), 2)
+            self.assertEqual(fds.lseek(fd, 0, os.SEEK_CUR), 1)
+            self.assertEqual(vfs.read(1, 0, vfs.size(1)), b"012345XY89")
+            with self.assertRaises(OSError) as ctx:
+                fds.pread(fd, 1, -1)
+            self.assertEqual(ctx.exception.errno, errno.EINVAL)
+            with self.assertRaises(OSError) as ctx2:
+                fds.pwrite(fd, b"Z", -1)
+            self.assertEqual(ctx2.exception.errno, errno.EINVAL)
+        finally:
+            fds.close(fd)
+
+        if hasattr(os, "pread") and hasattr(os, "pwrite"):
+            with tempfile.TemporaryDirectory() as tmp:
+                real_path = os.path.join(tmp, "f")
+                with open(real_path, "wb") as fh:
+                    fh.write(b"0123456789")
+                rfd = os.open(real_path, os.O_RDWR)
+                fd2 = fds.open_path("f", os.O_RDWR)
+                try:
+                    os.lseek(rfd, 2, os.SEEK_SET)
+                    fds.lseek(fd2, 2, os.SEEK_SET)
+                    self.assertEqual(fds.pread(fd2, 4, 3), os.pread(rfd, 4, 3))
+                    self.assertEqual(fds.lseek(fd2, 0, os.SEEK_CUR), os.lseek(rfd, 0, os.SEEK_CUR))
+                    self.assertEqual(fds.pwrite(fd2, b"AB", 1), os.pwrite(rfd, b"AB", 1))
+                    self.assertEqual(fds.lseek(fd2, 0, os.SEEK_CUR), os.lseek(rfd, 0, os.SEEK_CUR))
+                finally:
+                    os.close(rfd)
+                    fds.close(fd2)
+        model.load_oplog(vfs.oplog())
+
 
 if __name__ == "__main__":
     unittest.main()

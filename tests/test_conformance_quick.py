@@ -184,6 +184,16 @@ class ConformanceQuickTests(unittest.TestCase):
         shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
         self.assertLessEqual(len(shrunk), 8, msg=f"shrunk program too long: {shrunk}")
 
+    def test_B_control_ftruncate_ignores_length_caught(self):
+        """Control: FakeFds.truncate ignoring length must diverge within 400 programs."""
+        with mock.patch.object(fds_mod.FakeFds, "truncate", lambda self, fd, length: None):
+            summary = conformance.run_conformance(
+                programs=400, seed=20261219, stop_on_unexpected=True
+            )
+        self.assertTrue(summary["unexpected_divergences"], msg="missed noop ftruncate bug")
+        shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
+        self.assertLessEqual(len(shrunk), 8, msg=f"shrunk program too long: {shrunk}")
+
     def test_C_determinism_out_files_byte_identical(self):
         """Two CLI runs with the same seed must write byte-identical UTF-8 LF JSON files."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -233,6 +243,14 @@ class ConformanceQuickTests(unittest.TestCase):
                     {"op": "os_open", "fd": 0, "path": "a", "flags": ["O_WRONLY", "O_CREAT"]},
                     {"op": "os_open", "fd": 1, "path": "a", "flags": ["O_RDONLY"]},
                     {"op": "os_fsync", "fd": 1},
+                ],
+            ),
+            (
+                "win_os_ftruncate_same_size_on_rdonly",
+                [
+                    {"op": "os_open", "fd": 0, "path": "a", "flags": ["O_WRONLY", "O_CREAT"]},
+                    {"op": "os_open", "fd": 1, "path": "a", "flags": ["O_RDONLY"]},
+                    {"op": "os_ftruncate", "fd": 1, "length": 0},
                 ],
             ),
         ]

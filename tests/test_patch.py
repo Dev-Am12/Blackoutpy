@@ -41,12 +41,17 @@ class PatchTests(unittest.TestCase):
                     with self.subTest(refused=name):
                         fn = _resolve_dotted(name)
                         with self.assertRaises(UnsupportedCallError) as ctx:
-                            if name in ("os.truncate", "os.link", "os.symlink"):
+                            if name in ("os.link", "os.symlink"):
                                 fn(in_root, in_root_new)
-                            elif name == "os.ftruncate":
-                                fn(2**30, 0)
                             elif name == "os.sync":
                                 fn()
+                            elif name in ("os.scandir", "os.path.getmtime", "os.path.getatime",
+                                          "os.path.getctime", "os.utime", "os.readlink"):
+                                fn(in_root)
+                            elif name == "os.chmod":
+                                fn(in_root, 0o644)
+                            elif name == "os.chown":
+                                fn(in_root, 0, 0)
                             else:
                                 fn(2**30, 2**30, 0, 1)
                         self.assertIn(name, str(ctx.exception))
@@ -185,6 +190,74 @@ class PatchTests(unittest.TestCase):
         )
         with self.assertRaises(UnsupportedCallError):
             map_path(b"some/bytes/path", win_root, path_mod=ntpath)
+
+    def test_truncate_and_ftruncate_modelled_and_recorded(self):
+        """os.truncate and os.ftruncate shrink/grow with zeros, record truncate, and check errors."""
+        def work(root):
+            p = os.path.join(root, "d", "f")
+            d = os.path.join(root, "d")
+            os.truncate(p, 2)
+            os.truncate(p, 5)
+            fd = os.open(p, os.O_RDWR)
+            try:
+                os.ftruncate(fd, 3)
+                os.ftruncate(fd, 6)
+            finally:
+                os.close(fd)
+            with self.assertRaises(FileNotFoundError):
+                os.truncate(os.path.join(root, "d", "missing"), 0)
+            with self.assertRaises(IsADirectoryError):
+                os.truncate(d, 0)
+            with self.assertRaises(OSError) as neg_ctx:
+                os.truncate(p, -1)
+            self.assertIsNotNone(neg_ctx.exception.errno)
+
+        run = run_recorded(work, dirs=["d"], files={"d/f": b"abcdef"})
+        with self.assertRaises(UnsupportedCallError):
+            run_recorded(
+                lambda _root: os.truncate(
+                    os.path.join(tempfile.gettempdir(), "blackoutpy_outside_trunc"), 0
+                )
+            )
+        self.assertEqual(
+            run.oplog["calls"],
+            [
+                {"call": "truncate", "inode": 1, "size": 2},
+                {"call": "truncate", "inode": 1, "size": 5},
+                {"call": "truncate", "inode": 1, "size": 3},
+                {"call": "truncate", "inode": 1, "size": 6},
+            ],
+        )
+        self.assertEqual(run.vfs.read(1, 0, run.vfs.size(1)), b"ab\x00\x00\x00\x00")
+        self.assertNotIn("os.truncate", REFUSED)
+        self.assertNotIn("os.ftruncate", REFUSED)
+
+    def test_fdopen_twins_match_open(self):
+        """os.fdopen(os.open(...), 'wb') and 'r+b' work over fake fds just like open()."""
+        def with_fdopen(root):
+            p = os.path.join(root, "d", "item")
+            fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(b"hello")
+            rfd = os.open(p, os.O_RDWR)
+            with os.fdopen(rfd, "r+b") as fh:
+                self.assertEqual(fh.read(2), b"he")
+                fh.seek(0)
+                fh.write(b"HE")
+
+        def with_open(root):
+            p = os.path.join(root, "d", "item")
+            with open(p, "wb") as fh:
+                fh.write(b"hello")
+            with open(p, "r+b") as fh:
+                self.assertEqual(fh.read(2), b"he")
+                fh.seek(0)
+                fh.write(b"HE")
+
+        run_fd = run_recorded(with_fdopen, dirs=["d"])
+        run_op = run_recorded(with_open, dirs=["d"])
+        self.assertEqual(run_fd.oplog, run_op.oplog)
+        self.assertEqual(run_fd.vfs.read(1, 0, run_fd.vfs.size(1)), b"HEllo")
 
 
 if __name__ == "__main__":

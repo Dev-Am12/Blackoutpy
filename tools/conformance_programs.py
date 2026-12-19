@@ -72,6 +72,8 @@ def _is_step_excluded_windows(step, known_files, open_streams, open_fds):
         return True
     if op in ("open", "os_open") and step["path"] in DIR_NAMES:
         return True
+    if op in ("os_pread", "os_pwrite"):
+        return True
     return False
 
 
@@ -123,15 +125,21 @@ def _gen_stream_step(rng, slot, is_bin):
 
 def _gen_fd_step(rng, fd_slot):
     choice = rng.choices(
-        ("os_write", "os_read", "os_lseek", "os_fsync", "os_close"),
-        weights=(22, 14, 18, 12, 34),
+        ("os_write", "os_read", "os_lseek", "os_fsync", "os_ftruncate", "os_pread", "os_pwrite", "os_close"),
+        weights=(18, 12, 14, 10, 14, 10, 10, 30),
         k=1,
     )[0]
     if choice == "os_write":
-        n = rng.choice((0, 1, 4, 16, 64, 512))
-        return {"op": "os_write", "fd": fd_slot, "data": {"hex": _make_bytes(rng, n).hex()}}
+        return {"op": "os_write", "fd": fd_slot, "data": {"hex": _make_bytes(rng, rng.choice((0, 1, 4, 16, 64, 512))).hex()}}
     if choice == "os_read":
         return {"op": "os_read", "fd": fd_slot, "n": rng.choice((0, 1, 8, 64, 512))}
+    if choice == "os_ftruncate":
+        return {"op": "os_ftruncate", "fd": fd_slot, "length": rng.choice((0, 1, 4, 8, 32, 128))}
+    if choice == "os_pread":
+        return {"op": "os_pread", "fd": fd_slot, "n": rng.choice((0, 1, 8, 64)), "offset": rng.choice((0, 1, 8, 32))}
+    if choice == "os_pwrite":
+        data = _make_bytes(rng, rng.choice((0, 1, 4, 16, 64))).hex()
+        return {"op": "os_pwrite", "fd": fd_slot, "data": {"hex": data}, "offset": rng.choice((0, 1, 8, 32))}
     if choice == "os_lseek":
         whence = rng.choice((os.SEEK_SET, os.SEEK_CUR, os.SEEK_END))
         pos = rng.choice((0, 1, 8, 32, 100, 600))
@@ -147,9 +155,9 @@ def _gen_namespace_step(rng, known_files):
     choice = rng.choices(
         (
             "replace", "rename", "unlink", "mkdir", "rmdir", "fsyncdir",
-            "stat_size", "exists", "listdir", "makedirs",
+            "stat_size", "exists", "listdir", "makedirs", "os_truncate",
         ),
-        weights=(22, 12, 14, 10, 8, 8, 12, 14, 10, 10),
+        weights=(20, 10, 12, 10, 8, 8, 10, 12, 8, 8, 12),
         k=1,
     )[0]
     if choice in ("replace", "rename"):
@@ -173,6 +181,12 @@ def _gen_namespace_step(rng, known_files):
             "op": "makedirs",
             "path": rng.choice(("e", "e/sub", "d", "d/sub")),
             "exist_ok": rng.choice((False, True)),
+        }
+    if choice == "os_truncate":
+        return {
+            "op": "os_truncate",
+            "path": _pick_name(rng, known_files, prefer_existing=True),
+            "length": rng.choice((0, 1, 4, 8, 32, 128)),
         }
     return {"op": "fsyncdir", "path": rng.choice(DIR_NAMES)}
 
@@ -321,6 +335,9 @@ def _exec_step(step, root, streams, fds):
     if op == "makedirs":
         os.makedirs(_join_root(root, step["path"]), exist_ok=step["exist_ok"])
         return None
+    if op == "os_truncate":
+        os.truncate(_join_root(root, step["path"]), step["length"])
+        return None
     if op.startswith("os_"):
         fd = fds.get(step["fd"])
         if fd is None:
@@ -329,6 +346,12 @@ def _exec_step(step, root, streams, fds):
             return os.write(fd, bytes.fromhex(step["data"]["hex"]))
         if op == "os_read":
             return os.read(fd, step["n"])
+        if op == "os_ftruncate":
+            return os.ftruncate(fd, step["length"])
+        if op == "os_pread":
+            return os.pread(fd, step["n"], step["offset"])
+        if op == "os_pwrite":
+            return os.pwrite(fd, bytes.fromhex(step["data"]["hex"]), step["offset"])
         if op == "os_lseek":
             return os.lseek(fd, step["pos"], step["whence"])
         if op == "os_fsync":

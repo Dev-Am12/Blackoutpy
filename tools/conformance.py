@@ -76,6 +76,23 @@ def _match_win_fsync_rdonly(divergence, shrunk_program, platform_name):
     )
 
 
+def _match_win_ftruncate_same_size_rdonly(divergence, shrunk_program, platform_name):
+    step = divergence.get("step") or {}
+    flags = _open_flags_for_fd(shrunk_program, step.get("fd"))
+    sim = divergence["sim"]
+    return (
+        platform_name == "nt"
+        and divergence["kind"] == "step"
+        and step.get("op") == "os_ftruncate"
+        and "O_RDONLY" in flags
+        and divergence["real"] == ["ok", None]
+        and len(sim) == 3
+        and sim[0] == "error"
+        and sim[1] == "PermissionError"
+        and sim[2] == errno.EACCES
+    )
+
+
 # Named divergences that are documented and expected on specific platforms.
 # Each entry maps a name to (description, predicate(divergence, shrunk_program, platform)).
 KNOWN_DIVERGENCES = {
@@ -93,6 +110,11 @@ KNOWN_DIVERGENCES = {
         "On Windows, CRT _commit(fd) raises EBADF on an O_RDONLY descriptor; "
         "the POSIX-style simulator succeeds as POSIX fsync() does.",
         _match_win_fsync_rdonly,
+    ),
+    "win_os_ftruncate_same_size_on_rdonly": (
+        "On Windows, CRT _chsize_s(fd, len) returns 0 on an O_RDONLY descriptor when "
+        "len equals the current file size; the POSIX-style simulator raises EACCES.",
+        _match_win_ftruncate_same_size_rdonly,
     ),
 }
 
@@ -112,6 +134,7 @@ def run_conformance(*, programs=DEFAULT_PROGRAMS, seed=DEFAULT_SEED, stop_on_une
     total_steps = 0
     outcomes_compared = 0
     excluded_steps = 0
+    step_counts = {}
     known_hits = []
     unexpected = []
 
@@ -119,6 +142,8 @@ def run_conformance(*, programs=DEFAULT_PROGRAMS, seed=DEFAULT_SEED, stop_on_une
         steps, excluded = cp.generate_program(rng, is_windows=is_windows)
         total_steps += len(steps)
         excluded_steps += excluded
+        for st in steps:
+            step_counts[st["op"]] = step_counts.get(st["op"], 0) + 1
         compared, div = cp.compare_program(steps)
         outcomes_compared += compared
         if div is None:
@@ -153,19 +178,27 @@ def run_conformance(*, programs=DEFAULT_PROGRAMS, seed=DEFAULT_SEED, stop_on_une
         "seed": seed,
         "platform": platform_name,
         "excluded_steps": excluded_steps,
+        "step_counts": dict(sorted(step_counts.items())),
         "known_divergences_hit": known_hits,
         "unexpected_divergences": unexpected,
     }
 
 
 def _format_summary(summary):
+    plat = summary["platform"]
+    excl_note = " (includes POSIX-only os_pread, os_pwrite)" if plat == "nt" else ""
     lines = [
         f"conformance: {summary['programs']} programs, {summary['steps']} steps, "
         f"{summary['outcomes_compared']} outcomes compared, "
         f"{len(summary['known_divergences_hit'])} known divergences, "
         f"{len(summary['unexpected_divergences'])} unexpected divergences",
-        f"platform: {summary['platform']}; steps excluded by platform: {summary['excluded_steps']}",
+        f"platform: {plat}; steps excluded by platform: {summary['excluded_steps']}{excl_note}",
     ]
+    counts = summary.get("step_counts") or {}
+    tracked = ", ".join(
+        f"{k}={counts.get(k, 0)}" for k in ("os_truncate", "os_ftruncate", "os_pread", "os_pwrite")
+    )
+    lines.append(f"truncate/positioned kinds: {tracked}")
     for item in summary["known_divergences_hit"]:
         lines.append(
             f"KNOWN [{item['known_as']}] program {item['program_index']}: "

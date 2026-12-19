@@ -250,6 +250,46 @@ class FakeFds:
             raise _os_error(errno.EBADF)
         self._vfs.truncate(entry.inode, size)
 
+    def truncate(self, fd, length):
+        """OS-level ftruncate/truncate on fd, matching host errno for read-only and negative."""
+        entry = self._get(fd)
+        if isinstance(length, bool) or not isinstance(length, int):
+            raise TypeError(f"length must be an int, got {type(length).__name__}")
+        if length < 0:
+            raise _os_error(errno.EINVAL)
+        if entry.is_dir:
+            raise _os_error(errno.EISDIR, entry.path)
+        if not entry.writable:
+            ro_errno = errno.EACCES if os.name == "nt" else errno.EINVAL
+            raise _os_error(ro_errno)
+        self._vfs.truncate(entry.inode, length)
+
+    def pread(self, fd, n, offset):
+        """Read up to n bytes at offset without moving fd's position (POSIX semantics)."""
+        entry = self._get(fd)
+        if isinstance(offset, bool) or not isinstance(offset, int):
+            raise TypeError(f"offset must be an int, got {type(offset).__name__}")
+        if offset < 0:
+            raise _os_error(errno.EINVAL)
+        if entry.is_dir:
+            raise _os_error(errno.EISDIR, entry.path)
+        if not entry.readable:
+            raise _os_error(errno.EBADF)
+        if not is_nonneg_int(n):
+            raise ValueError(f"n must be a non-negative int, got {n!r}")
+        return self._vfs.read(entry.inode, offset, n)
+
+    def pwrite(self, fd, data, offset):
+        """Write data at offset without moving fd's position (ignores O_APPEND like Linux)."""
+        entry = self._get(fd)
+        if isinstance(offset, bool) or not isinstance(offset, int):
+            raise TypeError(f"offset must be an int, got {type(offset).__name__}")
+        if offset < 0:
+            raise _os_error(errno.EINVAL)
+        if not entry.writable:
+            raise _os_error(errno.EBADF)
+        return self._vfs.write(entry.inode, offset, data)
+
     def fsync(self, fd):
         """Record fsync for a file descriptor or fsyncdir for a directory descriptor."""
         entry = self._get(fd)
