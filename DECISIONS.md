@@ -243,3 +243,30 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Reporting Cause D for S1 at `k = 1`: rejected because it hides the concrete in-place-overwrite diagnosis requested for S1.
   - Listing future un-emitted calls in `lost:`: rejected because a call after the power cut was never lost.
 - **Consequences:** `lost:` remains exact (`nothing before the cut was lost` for S1 at `k = 1`) while `cause:` accurately identifies the in-place overwrite (Cause C).
+
+## D-27: CLI subcommands, exit codes, and clean error reporting
+
+- **Decision:** Provide `python -m blackoutpy` with three subcommands (`check`, `demo`, `corpus`), exit codes `0` (clean), `1` (failing world found under any selected model, including `DEPENDS ON FILESYSTEM`, or corpus mismatch), and `2` (usage or tool error). Catch `BlackoutpyError` as `blackoutpy: error: ...` and unexpected exceptions as `blackoutpy: internal error: <Type>: <text>` without tracebacks unless `BLACKOUTPY_DEBUG=1`.
+- **Context:** Judges run one command from a clean clone; raw tracebacks for typos or bad JSON hurt usability, while hiding unexpected internal bugs during development hurts debugging.
+- **Alternatives rejected:**
+  - Printing tracebacks on user mistakes: rejected because it violates AGENTS.md invariant 10.
+  - Exiting `0` on `DEPENDS ON FILESYSTEM`: rejected because a filesystem-dependent saver can lose data integrity under POSIX.
+- **Consequences:** All user and tool errors exit `2` cleanly with one-line messages, and developers can set `BLACKOUTPY_DEBUG=1` to inspect internal tracebacks.
+
+## D-28: Load user files via private module names and resolve gallery/golden relative to the package
+
+- **Decision:** Load `FILE.py:function` targets with `importlib.util.spec_from_file_location` under a private module name (`_blackoutpy_user_<hash>`) while temporarily placing the file's directory first on `sys.path`. Locate `examples/gallery.py` and `tests/golden_verdicts.json` relative to `blackoutpy/cli.py`, not the current working directory.
+- **Context:** User files may share names with stdlib or repository modules, and `demo`/`corpus` should work regardless of which directory the user runs `python -m blackoutpy` from.
+- **Alternatives rejected:**
+  - Requiring callers to pass `PYTHONPATH` or run only from the repository root: rejected because judges may invoke `demo` or `check` from any directory.
+  - Importing user files under their bare stem name: rejected because a user file named `json.py` or `os.py` could shadow standard-library modules.
+- **Consequences:** User target loading works cleanly with sibling imports, `demo`/`corpus` are cwd-independent, and `sys.path` is always restored in `finally`.
+
+## D-29: Reconfigure stdout/stderr to UTF-8 with errors="replace" at CLI start
+
+- **Decision:** Reconfigure `sys.stdout` and `sys.stderr` to UTF-8 with `errors="replace"` inside `cli.main()` (not at import time).
+- **Context:** Windows consoles often default to cp1252, and an unencodable character in a user's exception message or JSON value could otherwise crash the CLI after checking finishes.
+- **Alternatives rejected:**
+  - Setting `PYTHONIOENCODING` externally or failing on cp1252 consoles: rejected because judges run the command in their default shell environment.
+  - Reconfiguring streams at module import time: rejected because importing `blackoutpy.cli` should have no side effects.
+- **Consequences:** `python -m blackoutpy demo` exits cleanly under `PYTHONIOENCODING=cp1252`, and all built-in report text remains ASCII.
