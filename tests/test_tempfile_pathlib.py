@@ -251,17 +251,13 @@ class TempfilePathlibTests(unittest.TestCase):
         self.assertTrue(any(c["call"] == "rename" for c in run_p.oplog["calls"]))
         self.assertTrue(any(c["call"] == "unlink" for c in run_p.oplog["calls"]))
 
-        # Path.iterdir uses os.listdir (modelled) before Python 3.13 and os.scandir (refused by
-        # name) from 3.13; either way it is loud and correct, never a silent wrong answer.
+        # Path.iterdir works identically on every Python version via modelled os.scandir/listdir.
         def iterdir_work(root):
             sub = Path(root) / "data" / "nested"
             (sub / "note.txt").write_text("hello", encoding="utf-8")
             self.assertEqual([p.name for p in sub.iterdir()], ["note.txt"])
 
-        try:
-            run_recorded(iterdir_work, dirs=("data", "data/nested"))
-        except UnsupportedCallError as exc:
-            self.assertIn("os.scandir", str(exc))
+        run_recorded(iterdir_work, dirs=("data", "data/nested"))
 
         # touch(exist_ok=True) calls os.utime first and is refused loudly by name.
         def touch_exist_ok(root):

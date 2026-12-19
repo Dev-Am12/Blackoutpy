@@ -93,6 +93,43 @@ def _match_win_ftruncate_same_size_rdonly(divergence, shrunk_program, platform_n
     )
 
 
+def _open_paths_in_program(shrunk_program):
+    open_streams = {}
+    open_fds = {}
+    for step in shrunk_program:
+        op = step.get("op")
+        if op == "open":
+            open_streams[step["slot"]] = step["path"]
+        elif op == "close":
+            open_streams.pop(step["slot"], None)
+        elif op == "os_open":
+            open_fds[step["fd"]] = step["path"]
+        elif op == "os_close":
+            open_fds.pop(step["fd"], None)
+    return set(open_streams.values()) | set(open_fds.values())
+
+
+def _match_win_scandir_cached_size(divergence, shrunk_program, platform_name):
+    step = divergence.get("step") or {}
+    if platform_name != "nt" or divergence["kind"] != "step" or step.get("op") != "scandir":
+        return False
+    real, sim = divergence["real"], divergence["sim"]
+    if real[0] != "ok" or sim[0] != "ok" or len(real[1]) != len(sim[1]):
+        return False
+    open_paths = _open_paths_in_program(shrunk_program)
+    base = step.get("path", "")
+    saw_diff = False
+    for r_entry, s_entry in zip(real[1], sim[1]):
+        if r_entry[:3] != s_entry[:3]:
+            return False
+        if r_entry[3] != s_entry[3]:
+            rel = r_entry[0] if base == "" else f"{base}/{r_entry[0]}"
+            if not r_entry[2] or rel not in open_paths:
+                return False
+            saw_diff = True
+    return saw_diff
+
+
 # Named divergences that are documented and expected on specific platforms.
 # Each entry maps a name to (description, predicate(divergence, shrunk_program, platform)).
 KNOWN_DIVERGENCES = {
@@ -115,6 +152,12 @@ KNOWN_DIVERGENCES = {
         "On Windows, CRT _chsize_s(fd, len) returns 0 on an O_RDONLY descriptor when "
         "len equals the current file size; the POSIX-style simulator raises EACCES.",
         _match_win_ftruncate_same_size_rdonly,
+    ),
+    "win_scandir_cached_stat_size": (
+        "On Windows NTFS, DirEntry.stat().st_size returns a stale cached directory-entry "
+        "size for an open modified file until os.stat or close refreshes it; the "
+        "POSIX-style simulator returns the live volatile size.",
+        _match_win_scandir_cached_size,
     ),
 }
 
@@ -196,9 +239,10 @@ def _format_summary(summary):
     ]
     counts = summary.get("step_counts") or {}
     tracked = ", ".join(
-        f"{k}={counts.get(k, 0)}" for k in ("os_truncate", "os_ftruncate", "os_pread", "os_pwrite")
+        f"{k}={counts.get(k, 0)}"
+        for k in ("os_truncate", "os_ftruncate", "os_pread", "os_pwrite", "scandir")
     )
-    lines.append(f"truncate/positioned kinds: {tracked}")
+    lines.append(f"tracked kinds: {tracked}")
     for item in summary["known_divergences_hit"]:
         lines.append(
             f"KNOWN [{item['known_as']}] program {item['program_index']}: "

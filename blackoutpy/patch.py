@@ -31,7 +31,7 @@ _REFUSED_SPEC = (
     ("os.sendfile", "read and write in chunks through open()"),
     ("os.copy_file_range", "read and write in chunks through open()"),
     ("os.sync", "call os.fsync(fd) on each file and directory descriptor"),
-    ("os.scandir", "use os.listdir(path) to list directory names"),
+    ("os.fwalk", "use os.walk(top) instead"),
     ("os.path.getmtime", "timestamps are not modelled"),
     ("os.path.getatime", "timestamps are not modelled"),
     ("os.path.getctime", "timestamps are not modelled"),

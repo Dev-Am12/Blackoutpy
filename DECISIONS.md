@@ -391,3 +391,13 @@ Rejected alternatives: matching Linux only (the verdict would depend on the judg
   - Letting CPython's `NamedTemporaryFile(delete=True)` run unmodified: rejected because on Windows it passes unmodelled `O_TEMPORARY` and on POSIX `_TemporaryFileCloser.cleanup` captures the real `os.unlink` at import time.
   - Patching `pathlib.Path.touch(exist_ok=True)` to skip `os.utime`: rejected because timestamps are unmodelled and refusing loudly via `os.utime` avoids silently approximating it.
 - **Consequences:** `mkstemp`, `mkdtemp`, `NamedTemporaryFile`, and `pathlib` savers match their `os`/`open` twins across S3/S4/S5, and `tempfile` state restores identically on exit (including on exceptions).
+
+## D-43: Model os.scandir as a sorted volatile snapshot and keep os.fwalk refused
+
+- **Decision:** Move `os.scandir` from `REFUSED` to `READ_MODELED_NAMES` in `blackoutpy/readcalls.py`. Return a `_VirtualScandirIterator` (iterator and context manager with idempotent `close()`; iterating after close yields nothing) over a call-time snapshot of `_VirtualDirEntry` objects sorted by `name`. Each entry exposes `name`, `path`, `__fspath__`, `is_dir`, `is_file`, `is_symlink` (always `False`), `stat` (zeroed timestamps matching `os.stat`), and `inode()` (simulator inode id for files, `0` for directories). Refuse descriptor arguments to `os.scandir`, pass paths outside the virtual root to the real call, and add `os.fwalk` to `REFUSED` (where present, POSIX only).
+- **Context:** `pathlib.Path.iterdir()` uses `os.listdir` before Python 3.13 and `os.scandir` from 3.13, causing the same program to pass on 3.12 and fail on 3.13/3.14; `os.walk`, `Path.glob`, and `Path.rglob` also rely on `os.scandir` everywhere.
+- **Alternatives rejected:**
+  - Keeping `os.scandir` refused: rejected because it breaks Python-version consistency for `Path.iterdir()` and blocks recovery code that scans directories.
+  - Emulating live directory mutation during iteration: rejected because real `scandir` iteration order and visibility of concurrent changes are filesystem-dependent, whereas a sorted call-time snapshot is deterministic across runs.
+  - Modelling `os.fwalk`: rejected because it uses directory descriptors (`dir_fd`) internally and is unmodelled.
+- **Consequences:** `os.scandir`, `os.walk`, `Path.iterdir`, `Path.glob`, and `Path.rglob` behave identically across Python 3.11 to 3.14, while `os.fwalk` remains refused loudly on POSIX. Windows NTFS's stale cached `DirEntry.stat().st_size` on open files (until `os.stat` or `close` refreshes it) is recorded as platform-scoped known divergence `win_scandir_cached_stat_size` in `tools/conformance.py`.

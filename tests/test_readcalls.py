@@ -206,7 +206,6 @@ class ReadCallsTests(unittest.TestCase):
     def test_B_refused_names_and_real_twins(self):
         """Every newly refused call names itself inside a session and works outside."""
         refused_expected = (
-            "os.scandir",
             "os.path.getmtime",
             "os.path.getatime",
             "os.path.getctime",
@@ -216,13 +215,13 @@ class ReadCallsTests(unittest.TestCase):
         )
         if hasattr(os, "chown"):
             refused_expected += ("os.chown",)
+        if hasattr(os, "fwalk"):
+            refused_expected += ("os.fwalk",)
 
         with tempfile.TemporaryDirectory() as tmp:
             real_file = Path(tmp) / "real.txt"
             real_file.write_bytes(b"ok")
             # Twins work normally outside a session.
-            with os.scandir(tmp) as it:
-                self.assertEqual([e.name for e in it], ["real.txt"])
             self.assertIsInstance(os.path.getmtime(real_file), float)
             self.assertIsInstance(os.path.getatime(real_file), float)
             self.assertIsInstance(os.path.getctime(real_file), float)
@@ -241,26 +240,18 @@ class ReadCallsTests(unittest.TestCase):
                                 fn(f, 0, 0)
                             elif name == "os.chmod":
                                 fn(f, 0o644)
-                            elif name == "os.scandir":
-                                fn(d)
                             else:
                                 fn(f)
                         self.assertIn(name, str(ctx.exception))
-                # Allowed twin: os.listdir works inside the session.
+                # Allowed twins: os.listdir, os.scandir, os.walk, and Path.iterdir work.
                 self.assertEqual(os.listdir(d), ["f"])
-
-                # os.walk refuses via os.scandir.
-                with self.assertRaises(UnsupportedCallError) as wctx:
-                    list(os.walk(d))
-                self.assertIn("os.scandir", str(wctx.exception))
-                # Path.iterdir() calls os.listdir on Python 3.12 (works) and os.scandir on
-                # Python 3.13+ (refused naming os.scandir); accept either real behaviour.
-                try:
-                    items = [p.name for p in Path(d).iterdir()]
-                except UnsupportedCallError as ictx:
-                    self.assertIn("os.scandir", str(ictx))
-                else:
-                    self.assertEqual(items, ["f"])
+                with os.scandir(d) as it:
+                    self.assertEqual([e.name for e in it], ["f"])
+                self.assertEqual(
+                    [(os.path.relpath(dp, d), dn, fn) for dp, dn, fn in os.walk(d)],
+                    [(".", [], ["f"])],
+                )
+                self.assertEqual([p.name for p in Path(d).iterdir()], ["f"])
 
     def test_C_makedirs_matches_live_stdlib_and_records_parents_first(self):
         """os.makedirs matches live stdlib errors and records mkdir parents first."""

@@ -110,13 +110,13 @@ class SaverTests(unittest.TestCase):
 
     def test_E_swallowed_refusal_in_load_raises_with_suffix(self):
         """check_saver with a load() that swallows a refused call raises UnsupportedCallError."""
-        refused_name = "os.sync" if hasattr(os, "sync") else "os.scandir"
+        refused_name = "os.sync" if hasattr(os, "sync") else "os.path.getmtime"
 
         def call_refused(path):
             if hasattr(os, "sync"):
                 os.sync()
             else:
-                os.scandir(os.path.dirname(path))
+                os.path.getmtime(path)
 
         def load_swallows_in_sanity(path):
             try:

@@ -45,8 +45,9 @@ class PatchTests(unittest.TestCase):
                                 fn(in_root, in_root_new)
                             elif name == "os.sync":
                                 fn()
-                            elif name in ("os.scandir", "os.path.getmtime", "os.path.getatime",
-                                          "os.path.getctime", "os.utime", "os.readlink"):
+                            elif name in ("os.path.getmtime", "os.path.getatime",
+                                          "os.path.getctime", "os.utime", "os.readlink",
+                                          "os.fwalk"):
                                 fn(in_root)
                             elif name == "os.chmod":
                                 fn(in_root, 0o644)

@@ -105,14 +105,13 @@ Verdicts:
 - Direct constructors such as `io.FileIO` are not intercepted yet and would act on the real system if called on a
   real path inside a checked save; a tripwire that stops the run is planned.
 - Observation calls: `os.path.exists`, `os.path.isfile`, `os.path.isdir`, `os.path.lexists`, `os.path.islink`,
-  `os.path.getsize`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`, `os.access`, and `os.makedirs` are modelled
-  against the volatile virtual disk; `os.scandir`, `os.walk`, `os.utime`, `os.chmod`, `os.chown`, `os.readlink`,
-  and `os.path.getmtime`/`getatime`/`getctime` are refused.
+  `os.path.getsize`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`, `os.scandir`, `os.walk`, `os.access`, and
+  `os.makedirs` are modelled against the volatile virtual disk; `os.fwalk`, `os.utime`, `os.chmod`, `os.chown`,
+  `os.readlink`, and `os.path.getmtime`/`getatime`/`getctime` are refused.
 - `pathlib`: `write_text`, `write_bytes`, `read_text`, `read_bytes`, `open`, `rename`, `replace`, `unlink`
-  (including `missing_ok`), `mkdir` (`parents`, `exist_ok`), `exists`, `is_file`, `is_dir`, `resolve(strict=False)`,
-  and `touch(exist_ok=False)` work over the virtual disk; `touch(exist_ok=True)` (the default) calls `os.utime` and
-  is refused loudly; `iterdir` works where it calls `os.listdir` and refuses via `os.scandir` where it uses
-  `scandir`.
+  (including `missing_ok`), `mkdir` (`parents`, `exist_ok`), `exists`, `is_file`, `is_dir`, `iterdir`, `glob`,
+  `rglob`, `resolve(strict=False)`, and `touch(exist_ok=False)` work over the virtual disk; `touch(exist_ok=True)`
+  (the default) calls `os.utime` and is refused loudly.
 - `tempfile`: `mkstemp`, `mkdtemp`, `NamedTemporaryFile` (`delete=True` unlinks on close through patched
   `os.unlink`; `delete=False` does not), and `gettempdir` work with deterministic names and a lazy durable
   `<root>/tmp` directory; `TemporaryFile` and `TemporaryDirectory` cleanup (`shutil.rmtree`) are refused by name.

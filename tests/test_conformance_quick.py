@@ -106,7 +106,8 @@ class ConformanceQuickTests(unittest.TestCase):
         self.assertLessEqual(len(shrunk), 8, msg=f"shrunk program too long: {shrunk}")
 
     def test_B_control_replace_keeps_source_caught(self):
-        """Control: os.replace keeping src must diverge within 150 programs and shrink <=8."""
+        """Control: os.replace keeping src must diverge within 400 programs and shrink <=8."""
+        # 400 programs: adding scandir shifted the generator's random stream (as in D-34).
         orig_rename = vfs_mod.Vfs.rename
 
         def bad_rename(self, src, dst):
@@ -118,7 +119,7 @@ class ConformanceQuickTests(unittest.TestCase):
 
         with mock.patch.object(vfs_mod.Vfs, "rename", bad_rename):
             summary = conformance.run_conformance(
-                programs=150, seed=20261219, stop_on_unexpected=True
+                programs=400, seed=20261219, stop_on_unexpected=True
             )
         self.assertTrue(summary["unexpected_divergences"], msg="missed replace-keeps-src bug")
         shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
@@ -194,6 +195,53 @@ class ConformanceQuickTests(unittest.TestCase):
         shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
         self.assertLessEqual(len(shrunk), 8, msg=f"shrunk program too long: {shrunk}")
 
+    def test_B_control_scandir_drops_entry_caught(self):
+        """Control: os.scandir dropping an entry must diverge within 400 programs."""
+        from blackoutpy import patch as patch_mod
+
+        orig_build = patch_mod.build_read_replacements
+
+        def bad_build(vfs, fds, root, orig, map_path):
+            repl = orig_build(vfs, fds, root, orig, map_path)
+            orig_scandir = repl["os.scandir"]
+
+            def dropping_scandir(path="."):
+                with orig_scandir(path) as it:
+                    items = list(it)
+                if items:
+                    items = items[:-1]
+                return _DummyScandir(items)
+
+            repl["os.scandir"] = dropping_scandir
+            return repl
+
+        class _DummyScandir:
+            def __init__(self, items):
+                self._it = iter(items)
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                return next(self._it)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def close(self):
+                self._it = iter(())
+
+        with mock.patch.object(patch_mod, "build_read_replacements", bad_build):
+            summary = conformance.run_conformance(
+                programs=400, seed=20261219, stop_on_unexpected=True
+            )
+        self.assertTrue(summary["unexpected_divergences"], msg="missed scandir-drops-entry bug")
+        shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
+        self.assertLessEqual(len(shrunk), 8, msg=f"shrunk program too long: {shrunk}")
+
     def test_C_determinism_out_files_byte_identical(self):
         """Two CLI runs with the same seed must write byte-identical UTF-8 LF JSON files."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -251,6 +299,14 @@ class ConformanceQuickTests(unittest.TestCase):
                     {"op": "os_open", "fd": 0, "path": "a", "flags": ["O_WRONLY", "O_CREAT"]},
                     {"op": "os_open", "fd": 1, "path": "a", "flags": ["O_RDONLY"]},
                     {"op": "os_ftruncate", "fd": 1, "length": 0},
+                ],
+            ),
+            (
+                "win_scandir_cached_stat_size",
+                [
+                    {"op": "open", "slot": 0, "path": "b", "mode": "xb", "buffering": 0},
+                    {"op": "truncate", "slot": 0, "size": 128},
+                    {"op": "scandir", "path": ""},
                 ],
             ),
         ]

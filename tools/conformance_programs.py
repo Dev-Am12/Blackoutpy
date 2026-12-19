@@ -158,9 +158,9 @@ def _gen_namespace_step(rng, known_files):
     choice = rng.choices(
         (
             "replace", "rename", "unlink", "mkdir", "rmdir", "fsyncdir",
-            "stat_size", "exists", "listdir", "makedirs", "os_truncate",
+            "stat_size", "exists", "listdir", "scandir", "makedirs", "os_truncate",
         ),
-        weights=(20, 10, 12, 10, 8, 8, 10, 12, 8, 8, 12),
+        weights=(18, 10, 12, 10, 8, 8, 10, 12, 8, 12, 8, 10),
         k=1,
     )[0]
     if choice in ("replace", "rename"):
@@ -179,6 +179,8 @@ def _gen_namespace_step(rng, known_files):
         return {"op": "exists", "path": rng.choice(NAMES + ("d", "e"))}
     if choice == "listdir":
         return {"op": "listdir", "path": rng.choice(DIR_NAMES + ("a", "b"))}
+    if choice == "scandir":
+        return {"op": "scandir", "path": rng.choice(DIR_NAMES + ("a",))}
     if choice == "makedirs":
         return {
             "op": "makedirs",
@@ -339,6 +341,13 @@ def _exec_step(step, root, streams, fds):
         return os.path.exists(_join_root(root, step["path"]))
     if op == "listdir":
         return sorted(os.listdir(_join_root(root, step["path"])))
+    if op == "scandir":
+        with os.scandir(_join_root(root, step["path"])) as it:
+            items = [
+                (e.name, e.is_dir(), e.is_file(), e.stat().st_size if e.is_file() else None)
+                for e in it
+            ]
+        return sorted(items)
     if op == "makedirs":
         os.makedirs(_join_root(root, step["path"]), exist_ok=step["exist_ok"])
         return None

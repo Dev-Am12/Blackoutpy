@@ -13,6 +13,7 @@ READ_MODELED_NAMES = (
     "os.lstat",
     "os.fstat",
     "os.listdir",
+    "os.scandir",
     "os.access",
     "os.makedirs",
     "os.path.exists",
@@ -141,6 +142,100 @@ def _make_listdir_fn(vfs, root, map_path, orig_fn):
     return _listdir
 
 
+class _VirtualDirEntry:
+    """Snapshot os.DirEntry-like object returned by modelled os.scandir()."""
+
+    def __init__(self, name, path, kind, inode, stat_result):
+        self.name = name
+        self.path = path
+        self._kind = kind
+        self._inode = inode
+        self._stat = stat_result
+
+    def __fspath__(self):
+        return self.path
+
+    def is_dir(self, *, follow_symlinks=True):
+        del follow_symlinks
+        return self._kind == "dir"
+
+    def is_file(self, *, follow_symlinks=True):
+        del follow_symlinks
+        return self._kind == "file"
+
+    def is_symlink(self):
+        return False
+
+    def stat(self, *, follow_symlinks=True):
+        del follow_symlinks
+        return self._stat
+
+    def inode(self):
+        return 0 if self._kind == "dir" else self._inode
+
+    def __repr__(self):
+        return f"<DirEntry {self.name!r}>"
+
+
+class _VirtualScandirIterator:
+    """Iterator and context manager over a sorted snapshot of _VirtualDirEntry items."""
+
+    def __init__(self, entries):
+        self._entries = entries
+        self._index = 0
+        self._closed = False
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._closed or self._index >= len(self._entries):
+            raise StopIteration
+        entry = self._entries[self._index]
+        self._index += 1
+        return entry
+
+    def close(self):
+        self._closed = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        self.close()
+        return False
+
+
+def _make_scandir_fn(vfs, root, map_path, orig_fn):
+    def _scandir(path="."):
+        if _is_int_fd(path):
+            raise_tool_error(UnsupportedCallError(
+                "`os.scandir` with a descriptor argument is not supported inside a checked save: "
+                "pass a directory path instead"
+            ))
+        target = os.getcwd() if path is None else path
+        rel = map_path(target, root)
+        if rel is None:
+            return orig_fn(path)
+        caller = os.fspath(target)
+        kind, _ = _resolve_entry(vfs, rel, caller)
+        if kind != "dir":
+            raise _os_error(errno.ENOTDIR, caller)
+        entries = []
+        for name in vfs.listdir(rel):
+            child_rel = name if rel == "" else f"{rel}/{name}"
+            child = vfs.lookup(child_rel)
+            if child is None:
+                continue
+            ckind, cinode = child
+            size = 0 if ckind == "dir" else vfs.size(cinode)
+            st = _make_stat_result(ckind, cinode, size)
+            entries.append(_VirtualDirEntry(name, os.path.join(caller, name), ckind, cinode, st))
+        return _VirtualScandirIterator(entries)
+
+    return _scandir
+
+
 def _make_access_fn(vfs, root, map_path, orig_fn):
     def _access(path, mode, *, dir_fd=None, effective_ids=False, follow_symlinks=True):
         if dir_fd is not None:
@@ -229,6 +324,7 @@ def build_read_replacements(vfs, fds, root, orig, map_path):
         "os.lstat": _make_stat_fn("os.lstat", vfs, root, map_path, orig["os.lstat"]),
         "os.fstat": _make_fstat_fn(vfs, fds, orig["os.fstat"]),
         "os.listdir": _make_listdir_fn(vfs, root, map_path, orig["os.listdir"]),
+        "os.scandir": _make_scandir_fn(vfs, root, map_path, orig["os.scandir"]),
         "os.access": _make_access_fn(vfs, root, map_path, orig["os.access"]),
         "os.makedirs": _make_makedirs_fn(vfs, root, map_path),
         "os.path.exists": _make_predicate_fn(
