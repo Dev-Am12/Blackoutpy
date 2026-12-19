@@ -24,7 +24,7 @@ $ python -m blackoutpy check examples/gallery.py:s5_save load --old '{"a": 1}' -
 $ python -m unittest discover -s tests   # exit 0
 ```
 
-Windows PowerShell:
+Windows PowerShell (single-quoted JSON, or `--old-file` / `--new-file` with UTF-8 JSON files to avoid quoting):
 
 ```text
 $ python -m blackoutpy demo   # exit 0
@@ -32,6 +32,12 @@ $ python -m blackoutpy corpus   # exit 0
 $ python -m blackoutpy check examples/gallery.py:s1_save load --old '{\"a\": 1}' --new '{\"a\": 2}'   # exit 1
 $ python -m blackoutpy check examples/gallery.py:s5_save load --old '{\"a\": 1}' --new '{\"a\": 2}'   # exit 0
 $ python -m unittest discover -s tests   # exit 0
+```
+
+File form (any shell, with UTF-8 JSON files `old.json` and `new.json`):
+
+```text
+python -m blackoutpy check examples/gallery.py:s1_save load --old-file old.json --new-file new.json
 ```
 
 ## What you should see

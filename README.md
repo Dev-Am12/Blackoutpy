@@ -36,10 +36,16 @@ Pass a `save` and `load` function along with JSON values for the old and new sta
 $ python -m blackoutpy check examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}'   # exit 1
 ```
 
-On Windows PowerShell 5.1, escape the inner double quotes:
+On Windows PowerShell 5.1, escape the inner double quotes, or pass UTF-8 JSON files to avoid shell quoting:
 
 ```text
 $ python -m blackoutpy check examples/gallery.py:s1_save load --old '{\"a\": 1}' --new '{\"a\": 2}'   # exit 1
+```
+
+File form (works identically on every shell once `old.json` and `new.json` exist):
+
+```text
+python -m blackoutpy check examples/gallery.py:s1_save load --old-file old.json --new-file new.json
 ```
 
 Add `--model strict`, `--model relaxed`, `--torn`, `--order value,path`, `--seed N`, or `--out FILE` as needed.

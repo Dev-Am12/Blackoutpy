@@ -25,6 +25,23 @@ DEMO_HINT = (
     "Run it on your own save function: python -m blackoutpy check "
     "yourfile.py:save yourfile.py:load --old <json> --new <json>"
 )
+_POWERSHELL_SPLIT_HINT = (
+    "the shell may have split your JSON; on PowerShell use single quotes around it "
+    "(see JUDGES.md) or use --old-file and --new-file"
+)
+
+
+class _BlackoutpyParser(argparse.ArgumentParser):
+    """ArgumentParser converting parse errors into one-line UsageError messages."""
+
+    def error(self, message):
+        clean = " ".join(message.splitlines())
+        prefix = "unrecognized arguments:"
+        if clean.startswith(prefix):
+            leftovers = clean[len(prefix):].split()
+            if any("\\" in tok or tok.endswith("}") for tok in leftovers):
+                clean = f"{clean}; {_POWERSHELL_SPLIT_HINT}"
+        raise UsageError(clean)
 
 
 def _reconfigure_stdio():
@@ -53,9 +70,17 @@ def _load_module_from_file(file_text):
     parent = str(resolved.parent)
     saved_path = list(sys.path)
     sys.path.insert(0, parent)
+    had_prev = mod_name in sys.modules
+    prev_mod = sys.modules.get(mod_name)
+    # Register in sys.modules so blackoutpy.sweep finds module globals for alias rebinding.
+    sys.modules[mod_name] = module
     try:
         spec.loader.exec_module(module)
     except Exception as exc:
+        if had_prev:
+            sys.modules[mod_name] = prev_mod
+        else:
+            sys.modules.pop(mod_name, None)
         raise UsageError(
             f"importing {file_text} raised {type(exc).__name__}: {exc}"
         ) from None
@@ -113,18 +138,49 @@ def _parse_json_arg(raw, flag):
         raise UsageError(f"invalid JSON for {flag}: {raw!r} ({exc.msg})") from None
 
 
+def _load_json_value(raw, file_path, flag, file_flag):
+    if raw is not None:
+        return _parse_json_arg(raw, flag)
+    try:
+        text = Path(file_path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise UsageError(f"could not read {file_flag} file {file_path!r}: {exc.strerror}") from None
+    except UnicodeDecodeError as exc:
+        raise UsageError(f"could not decode {file_flag} file {file_path!r} as UTF-8: {exc.reason}") from None
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise UsageError(f"invalid JSON in {file_flag} file {file_path!r} ({exc.msg})") from None
+
+
+def _split_spec(spec):
+    if ":" not in spec:
+        return None
+    left, name = spec.rsplit(":", 1)
+    # A Windows drive-letter colon (e.g. C:\path\file.py) leaves path separators in name.
+    if not left or not name or "\\" in name or "/" in name or (os.altsep and os.altsep in name):
+        return None
+    return left, name
+
+
 def _resolve_save_and_load(save_spec, load_spec):
-    if ":" not in save_spec:
+    parts = _split_spec(save_spec)
+    if parts is None:
         raise UsageError(
             f"invalid SAVE specification {save_spec!r}; use FILE.py:function or module:function"
         )
-    save_left, save_name = save_spec.rsplit(":", 1)
+    save_left, save_name = parts
     save_mod = _load_module(save_left)
     save_fn = _get_function(save_mod, save_left, save_name)
 
-    if ":" in load_spec:
-        load_left, load_name = load_spec.rsplit(":", 1)
+    load_parts = _split_spec(load_spec)
+    if load_parts is not None:
+        load_left, load_name = load_parts
         load_mod = save_mod if load_left == save_left else _load_module(load_left)
+    elif "\\" in load_spec or "/" in load_spec or load_spec.endswith(".py"):
+        raise UsageError(
+            f"invalid LOAD specification {load_spec!r}; use FILE.py:function, module:function, or function"
+        )
     else:
         load_left, load_name, load_mod = save_left, load_spec, save_mod
     load_fn = _get_function(load_mod, load_left, load_name)
@@ -141,19 +197,25 @@ def _load_gallery(gallery_path):
 
 
 def _cmd_check(args):
-    save_fn, load_fn = _resolve_save_and_load(args.save, args.load)
-    old_val = _parse_json_arg(args.old, "--old")
-    new_val = _parse_json_arg(args.new, "--new")
-    report = check_saver(
-        save_fn,
-        load_fn,
-        old_val,
-        new_val,
-        order=args.order,
-        model=args.model,
-        torn=args.torn,
-        seed=args.seed,
-    )
+    before_user_mods = {k for k in sys.modules if k.startswith("_blackoutpy_user_")}
+    try:
+        save_fn, load_fn = _resolve_save_and_load(args.save, args.load)
+        old_val = _load_json_value(args.old, args.old_file, "--old", "--old-file")
+        new_val = _load_json_value(args.new, args.new_file, "--new", "--new-file")
+        report = check_saver(
+            save_fn,
+            load_fn,
+            old_val,
+            new_val,
+            order=args.order,
+            model=args.model,
+            torn=args.torn,
+            seed=args.seed,
+        )
+    finally:
+        for k in list(sys.modules):
+            if k.startswith("_blackoutpy_user_") and k not in before_user_mods:
+                sys.modules.pop(k, None)
     sys.stdout.write(report.text)
     if args.out is not None:
         try:
@@ -223,13 +285,13 @@ def _cmd_corpus(gallery_path, golden_path):
 
 
 def _build_parser():
-    parser = argparse.ArgumentParser(
+    parser = _BlackoutpyParser(
         prog="python -m blackoutpy",
         description="Check Python file-saving code across simulated power cuts.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="Example:\n  python -m blackoutpy demo\n",
     )
-    sub = parser.add_subparsers(dest="command")
+    sub = parser.add_subparsers(dest="command", parser_class=_BlackoutpyParser)
 
     p_check = sub.add_parser(
         "check",
@@ -239,12 +301,22 @@ def _build_parser():
             "Example:\n"
             "  python -m blackoutpy check examples/gallery.py:s1_save load "
             "--old '{\"k\": 1}' --new '{\"k\": 2}'\n"
+            "  python -m blackoutpy check examples/gallery.py:s1_save load "
+            "--old-file old.json --new-file new.json\n"
         ),
     )
     p_check.add_argument("save", metavar="SAVE", help="FILE.py:function or module:function.")
     p_check.add_argument("load", metavar="LOAD", help="FILE.py:function, module:function, or function.")
-    p_check.add_argument("--old", required=True, metavar="JSON", help="Initial value as JSON.")
-    p_check.add_argument("--new", required=True, metavar="JSON", help="New value as JSON.")
+    old_group = p_check.add_mutually_exclusive_group(required=True)
+    old_group.add_argument("--old", default=None, metavar="JSON", help="Initial value as JSON.")
+    old_group.add_argument(
+        "--old-file", default=None, metavar="PATH", help="Read initial JSON value from a UTF-8 file."
+    )
+    new_group = p_check.add_mutually_exclusive_group(required=True)
+    new_group.add_argument("--new", default=None, metavar="JSON", help="New value as JSON.")
+    new_group.add_argument(
+        "--new-file", default=None, metavar="PATH", help="Read new JSON value from a UTF-8 file."
+    )
     p_check.add_argument(
         "--order",
         choices=("path,value", "value,path"),
@@ -285,12 +357,11 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
     if not raw_args:
         parser.print_usage(sys.stderr)
         return 2
-    args = parser.parse_args(raw_args)
-
     gal_path = DEFAULT_GALLERY_PATH if gallery_path is None else gallery_path
     gold_path = DEFAULT_GOLDEN_PATH if golden_path is None else golden_path
 
     try:
+        args = parser.parse_args(raw_args)
         if args.command == "check":
             return _cmd_check(args)
         if args.command == "demo":

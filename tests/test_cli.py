@@ -258,6 +258,105 @@ class CliTests(unittest.TestCase):
         proc = _run_cli("demo", env_extra={"PYTHONIOENCODING": "cp1252"})
         self.assertEqual(proc.returncode, 0, msg=_decode(proc.stderr))
 
+    def test_G_old_new_file_and_powershell_hint_and_cli_misuse(self):
+        """Verify --old-file/--new-file, PowerShell split-JSON hint, and one-line CLI errors."""
+        from blackoutpy import cli
+
+        def _call(argv):
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                rc = cli.main(argv)
+            return rc, out_buf.getvalue(), err_buf.getvalue()
+
+        gallery = str(Path("examples") / "gallery.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            old_p = Path(tmp) / "old.json"
+            new_p = Path(tmp) / "new.json"
+            bad_p = Path(tmp) / "bad.json"
+            old_p.write_text('{"a": 1}', encoding="utf-8", newline="\n")
+            new_p.write_text('{"a": 2}', encoding="utf-8", newline="\n")
+            bad_p.write_text("{oops", encoding="utf-8", newline="\n")
+
+            # Valid --old-file / --new-file twin.
+            rc, out, err = _call([
+                "check", f"{gallery}:s5_save", "load",
+                "--old-file", str(old_p), "--new-file", str(new_p),
+            ])
+            self.assertEqual(rc, 0, msg=err)
+            self.assertIn("ATOMICITY   SAFE", out)
+
+            # Valid LOAD naming a separate file.
+            other_loader = Path(tmp) / "loader.py"
+            other_loader.write_text(
+                "import json\n"
+                "def alt_load(p):\n"
+                "    with open(p, 'rb') as f:\n"
+                "        return json.loads(f.read().decode('utf-8'))\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            rc, out, err = _call([
+                "check", f"{gallery}:s5_save", f"{other_loader}:alt_load",
+                "--old-file", str(old_p), "--new-file", str(new_p),
+            ])
+            self.assertEqual(rc, 0, msg=err)
+            self.assertIn("alt_load(path)", out)
+
+            # Error cases: each must exit 2, one line starting with 'blackoutpy: error:', no traceback.
+            sample = Path(tmp) / "sample.py"
+            sample.write_text(
+                "def save_ok(path, value): pass\n"
+                "def save_bad(only): pass\n"
+                "def load_ok(path): pass\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            misuse_cases = [
+                (["check", f"{gallery}:s5_save", "load", "--old", "{bad", "--new", "2"], "--old"),
+                (["check", f"{gallery}:s5_save", "load", "--old", "1", "--new", "{bad"], "--new"),
+                (["check", str(sample), "load_ok", "--old", "1", "--new", "2"], "SAVE specification"),
+                (["check", f"{sample}:save_bad", "load_ok", "--old", "1", "--new", "2"], "--order"),
+                (["check", "no_such_blackoutpy_mod_xyz:save", "load", "--old", "1", "--new", "2"], "importing"),
+                (["check", f"{sample}:missing", "load_ok", "--old", "1", "--new", "2"], "save_ok"),
+                (["check", f"{gallery}:s5_save", "load", "--old", "1", "--new", "2", "--model", "bogus"], "--model"),
+                (["check", f"{gallery}:s5_save", "load", "--old", "1", "--new", "2", "--seed", "abc"], "--seed"),
+                (
+                    ["check", f"{gallery}:s5_save", "load", "--old-file", str(old_p), "--new-file", str(new_p),
+                     "--out", str(Path(tmp) / "no_dir" / "rep.txt")],
+                    "--out",
+                ),
+                (
+                    ["check", f"{gallery}:s5_save", "load", "--old", "1", "--old-file", str(old_p), "--new", "2"],
+                    "--old-file",
+                ),
+                (
+                    ["check", f"{gallery}:s5_save", "load", "--new", "2"],
+                    "--old",
+                ),
+                (
+                    ["check", f"{gallery}:s5_save", "load", "--old-file", str(Path(tmp) / "missing.json"), "--new", "2"],
+                    "--old-file",
+                ),
+                (
+                    ["check", f"{gallery}:s5_save", "load", "--old-file", str(bad_p), "--new", "2"],
+                    "--old-file",
+                ),
+                (
+                    ["check", f"{gallery}:s5_save", "load", "--old", "{a\\:", "1}", "--new", "2"],
+                    "the shell may have split your JSON; on PowerShell use single quotes around it "
+                    "(see JUDGES.md) or use --old-file and --new-file",
+                ),
+            ]
+            for argv, expected_sub in misuse_cases:
+                with self.subTest(argv=argv):
+                    rc, _out, err = _call(argv)
+                    self.assertEqual(rc, 2, msg=f"stderr={err!r}")
+                    self.assertTrue(err.startswith("blackoutpy: error: "), msg=f"stderr={err!r}")
+                    self.assertEqual(len(err.splitlines()), 1, msg=f"expected one line: {err!r}")
+                    self.assertIn(expected_sub, err)
+                    self.assertNotIn("Traceback", err)
+
 
 if __name__ == "__main__":
     unittest.main()

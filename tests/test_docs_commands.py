@@ -5,6 +5,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import unittest
 
 
@@ -176,6 +177,25 @@ class DocsCommandsTests(unittest.TestCase):
                         ran_count += 1
         self.assertTrue(seen_unittest, msg="expected python -m unittest discover -s tests line")
         self.assertGreaterEqual(ran_count, 5)
+
+    def test_documented_file_form_runs_with_temp_json(self):
+        """Both README.md and JUDGES.md document --old-file/--new-file and the command runs."""
+        target = "python -m blackoutpy check examples/gallery.py:s1_save load --old-file old.json --new-file new.json"
+        for path in (README_PATH, JUDGES_PATH):
+            with self.subTest(doc=path.name):
+                self.assertIn(target, path.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            old_p = Path(tmp) / "old.json"
+            new_p = Path(tmp) / "new.json"
+            old_p.write_text('{"a": 1}', encoding="utf-8", newline="\n")
+            new_p.write_text('{"a": 2}', encoding="utf-8", newline="\n")
+            proc = _run_cmd([
+                sys.executable, "-m", "blackoutpy", "check",
+                "examples/gallery.py:s1_save", "load",
+                "--old-file", str(old_p), "--new-file", str(new_p),
+            ])
+            self.assertEqual(proc.returncode, 1, msg=proc.stderr.decode("utf-8", "replace"))
+            self.assertIn("ATOMICITY   UNSAFE", proc.stdout.decode("utf-8", "replace"))
 
 
 if __name__ == "__main__":
