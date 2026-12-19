@@ -6,7 +6,8 @@ import unittest
 from unittest import mock
 
 import blackoutpy.enumerate as prod_enum
-from blackoutpy.model import split_path
+from blackoutpy.model import SECTOR_SIZE, split_path
+import blackoutpy.worlds as prod_worlds
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -69,6 +70,43 @@ def _ignore_rename_pruner(log, k, observes, *, has_recovery=False):
     return frozenset(reachable), frozenset(prunable), frozenset(tainted)
 
 
+def _tuple_order_apply_world(log, world):
+    """Restore pre-1.5 apply_world tuple-order behaviour for the control test only."""
+    entries = dict(log.base_entries)
+    inodes = {ino: (bytearray(data), size) for ino, (data, size) in log.base_inodes}
+    for op, torn_at in world.choices:
+        if op.kind == "L":
+            entries[(op.dir_path, op.name)] = op.target
+            if isinstance(op.target, int) and op.target not in inodes:
+                inodes[op.target] = (bytearray(), 0)
+        elif op.kind == "U":
+            entries.pop((op.dir_path, op.name), None)
+        elif op.kind == "W":
+            data, size = inodes.get(op.inode, (bytearray(), 0))
+            payload = op.data
+            if torn_at is not None:
+                prefix_len = ((op.offset // SECTOR_SIZE) + torn_at) * SECTOR_SIZE - op.offset
+                payload = payload[:prefix_len]
+            if len(data) < op.offset:
+                data.extend(b"\x00" * (op.offset - len(data)))
+            end = op.offset + len(payload)
+            if len(data) < end:
+                data.extend(b"\x00" * (end - len(data)))
+            data[op.offset:end] = payload
+            inodes[op.inode] = (data, size)
+        elif op.kind == "S":
+            data, _ = inodes.get(op.inode, (bytearray(), 0))
+            if len(data) > op.size:
+                del data[op.size:]
+            inodes[op.inode] = (data, op.size)
+    return entries, inodes
+
+
+def _unsorted_world(k, choices):
+    """Restore pre-1.5 non-canonical World.choices ordering for the control test only."""
+    return prod_worlds.World(crash_point=k, choices=tuple(choices))
+
+
 class DiffReferenceQuickTests(unittest.TestCase):
     """Run a 300-log diff pass and verify known-bad enumerator controls are caught."""
 
@@ -96,6 +134,18 @@ class DiffReferenceQuickTests(unittest.TestCase):
             summary = tool.run_diff(100, seed=tool.DEFAULT_SEED)
         self.assertGreater(summary["differences"], 0)
         self.assertIsNotNone(summary["first_diff"])
+
+    def test_control_tuple_order_apply_is_detected_by_namespace_profile(self):
+        """Ensure restoring pre-1.5 tuple-order apply is caught by 300 namespace-heavy logs."""
+        tool = _load_diff_tool()
+        with (
+            mock.patch.object(prod_worlds, "apply_world", side_effect=_tuple_order_apply_world),
+            mock.patch.object(prod_enum, "_canonical_world", side_effect=_unsorted_world),
+        ):
+            summary = tool.run_diff(300, seed=tool.DEFAULT_SEED, profile="namespace")
+        self.assertGreater(summary["differences"], 0)
+        self.assertIsNotNone(summary["first_diff"])
+        self.assertEqual(summary["first_diff"]["profile"], "namespace")
 
 
 if __name__ == "__main__":

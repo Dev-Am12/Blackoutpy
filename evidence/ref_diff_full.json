@@ -1,0 +1,12 @@
+{
+  "crash_points": 123808,
+  "differences": 0,
+  "logs": 5000,
+  "profiles": {
+    "mixed": 2541,
+    "namespace": 2459
+  },
+  "python_version": "3.12.5",
+  "seed": 20261219,
+  "skipped": 0
+}

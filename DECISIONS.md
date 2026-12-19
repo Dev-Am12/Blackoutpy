@@ -77,3 +77,12 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Sorting only inside `blackoutpy/enumerate.py`: rejected because a caller constructing `World` directly (or future delta debugging) could still pass out-of-order choices to `apply_world`.
   - Sorting only inside `apply_world`: rejected because keeping `World.choices` unsorted makes failing-world reports and equality checks order-dependent instead of canonical.
 - **Consequences:** Emission-order semantics hold for every caller regardless of input tuple order, and `World.choices` produced by the enumerator is always canonical. A regression scenario and direct unsorted-`World` test guard against recurrence.
+
+## D-08: Two-profile differential generator and emission-order control
+
+- **Decision:** Split `tools/diff_reference.py` into two generator profiles chosen per log from the seed (`mixed` and `namespace`), keep `--seed` configurable, write `evidence/ref_diff_full.json` only for the default-seed `--full` run, and keep a known-bad control test in `tests/test_diff_quick.py` that restores pre-1.5 tuple-order application against the namespace-heavy profile.
+- **Context:** The emission-order bug fixed in D-07 appeared only rarely under the original mixed generator because chained cross-directory renames with intervening directory barriers were uncommon.
+- **Alternatives rejected:**
+  - Simply raising the random log count on the original mixed generator: rejected because it increases runtime while still under-sampling the exact namespace-interaction shapes that expose ordering bugs.
+  - Replacing the mixed generator completely with a namespace-only generator: rejected because the mixed profile exercises writes, truncates, sector-boundary tears, and `fsync` failures more heavily.
+- **Consequences:** Differential runs exercise both data-heavy and namespace-heavy crash patterns under deterministic seeds, and the control test proves the quick harness can still detect a regression to tuple-order application.

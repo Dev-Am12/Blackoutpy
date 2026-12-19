@@ -26,19 +26,10 @@ REF_PATH = REPO_ROOT / "tools" / "ref_enumerator.py"
 WRITE_SIZES = (1, 3, 600, 1100)
 WRITE_OFFSETS = (0, 100, 400, 510, 512, 1020)
 TRUNCATE_SIZES = (0, 1, 200, 512, 800, 1200)
-CALL_VOCAB = (
-    "create",
-    "mkdir",
-    "unlink",
-    "rmdir",
-    "rename",
-    "write",
-    "truncate",
-    "fsync",
-    "fdatasync",
-    "fsyncdir",
-    "ack",
-)
+PROFILES = ("mixed", "namespace")
+NAMESPACE_CALLS = ("rename", "mkdir", "unlink", "rmdir", "fsyncdir", "create")
+OTHER_CALLS = ("write", "truncate", "fsync", "fdatasync", "ack")
+CALL_VOCAB = NAMESPACE_CALLS + OTHER_CALLS
 
 
 def _load_reference_module():
@@ -67,18 +58,24 @@ def _join_path(parent, name):
     return name if parent == "" else f"{parent}/{name}"
 
 
-def _build_setup(rng):
-    """Build a valid setup with 1-2 dirs and 1-2 files (docs/MODEL.md section 3.1)."""
-    if rng.random() < 0.5:
-        setup_dirs = ["d1"]
-    elif rng.random() < 0.5:
-        setup_dirs = ["d1", "d2"]
+def _build_setup(rng, profile="mixed"):
+    """Build a valid setup for the mixed (1-2 dirs) or namespace (2-3 dirs) profile."""
+    if profile == "namespace":
+        setup_dirs = rng.choice((["d1", "d2"], ["d1", "d2", "d3"], ["d1", "d2", "d1/sub"]))
+        dir_pool = ["", *setup_dirs]
+        file_candidates = [_join_path(d, f"s{i}") for i, d in enumerate(dir_pool)]
+        num_files = rng.randint(2, min(3, len(file_candidates)))
     else:
-        setup_dirs = ["d1", "d1/sub"]
+        if rng.random() < 0.5:
+            setup_dirs = ["d1"]
+        elif rng.random() < 0.5:
+            setup_dirs = ["d1", "d2"]
+        else:
+            setup_dirs = ["d1", "d1/sub"]
+        dir_pool = ["", *setup_dirs]
+        file_candidates = [_join_path(d, f"s{i}") for i, d in enumerate(dir_pool)]
+        num_files = rng.randint(1, 2)
 
-    dir_pool = ["", *setup_dirs]
-    file_candidates = [_join_path(d, f"s{i}") for i, d in enumerate(dir_pool)]
-    num_files = rng.randint(1, 2)
     chosen_files = rng.sample(file_candidates, k=num_files)
     setup_files = {}
     for path in sorted(chosen_files):
@@ -93,14 +90,33 @@ def _build_setup(rng):
     for inode_id, path in enumerate(sorted(setup_files.keys()), start=1):
         entries[path] = ("file", inode_id)
         inodes.append(inode_id)
-    return {"dirs": setup_dirs, "files": setup_files}, live_dirs, entries, inodes
+    return {"dirs": list(setup_dirs), "files": setup_files}, live_dirs, entries, inodes
 
 
-def _generate_one_call(rng, step, live_dirs, entries, inodes, next_inode, touched_files, touched_dirs):
-    """Generate one valid call from the full M3.2 vocabulary."""
-    live_files = sorted(p for p, (k, _) in entries.items() if k == "file")
-    empty_dirs = sorted(d for d in live_dirs if d != "" and _is_dir_empty(entries, d))
-    ordered_dirs = sorted(live_dirs)
+def _choose_call_kind(rng, profile, entries, live_files, empty_dirs, inodes, last_kind):
+    """Choose the next valid call kind according to the active generator profile."""
+    allowed_ns = []
+    if len(entries) < 8:
+        allowed_ns.extend(("create", "mkdir"))
+    if live_files:
+        allowed_ns.extend(("unlink", "rename", "rename"))
+    if empty_dirs:
+        allowed_ns.append("rmdir")
+    allowed_ns.append("fsyncdir")
+
+    allowed_other = ["ack"]
+    if inodes:
+        allowed_other.extend(("write", "truncate", "fsync", "fdatasync"))
+
+    if profile == "namespace":
+        # Place directory barriers frequently between renames to expose ordering bugs.
+        if last_kind == "rename" and rng.random() < 0.35:
+            return "fsyncdir"
+        if last_kind == "rename" and live_files and rng.random() < 0.45:
+            return "rename"
+        if rng.random() < 0.80:
+            return rng.choice(allowed_ns)
+        return rng.choice(allowed_other)
 
     choices = []
     if len(entries) < 8:
@@ -112,8 +128,27 @@ def _generate_one_call(rng, step, live_dirs, entries, inodes, next_inode, touche
     if inodes:
         choices.extend(("write", "truncate", "fsync", "fdatasync"))
     choices.extend(("fsyncdir", "ack"))
+    return rng.choice(choices)
 
-    kind = rng.choice(choices)
+
+def _generate_one_call(
+    rng,
+    step,
+    profile,
+    live_dirs,
+    entries,
+    inodes,
+    next_inode,
+    touched_files,
+    touched_dirs,
+    last_kind,
+):
+    """Generate one valid call from the full M3.2 vocabulary."""
+    live_files = sorted(p for p, (k, _) in entries.items() if k == "file")
+    empty_dirs = sorted(d for d in live_dirs if d != "" and _is_dir_empty(entries, d))
+    ordered_dirs = sorted(live_dirs)
+
+    kind = _choose_call_kind(rng, profile, entries, live_files, empty_dirs, inodes, last_kind)
     if kind == "create":
         parent = rng.choice(ordered_dirs)
         path = _join_path(parent, f"f{step}")
@@ -143,13 +178,23 @@ def _generate_one_call(rng, step, live_dirs, entries, inodes, next_inode, touche
 
     if kind == "rename":
         src = rng.choice(live_files)
-        parent = rng.choice(ordered_dirs)
-        new_dst = _join_path(parent, f"r{step}")
+        src_parent = split_path(src)[0]
+        other_dirs = [d for d in ordered_dirs if d != src_parent]
         other_files = [p for p in live_files if p != src]
-        if other_files and rng.random() < 0.5:
-            dst = rng.choice(other_files)
+        if profile == "namespace":
+            # Bias toward cross-directory and overwriting renames.
+            if other_files and rng.random() < 0.55:
+                dst = rng.choice(other_files)
+            else:
+                parent = rng.choice(other_dirs if other_dirs else ordered_dirs)
+                dst = _join_path(parent, f"r{step}")
         else:
-            dst = new_dst
+            parent = rng.choice(ordered_dirs)
+            new_dst = _join_path(parent, f"r{step}")
+            if other_files and rng.random() < 0.5:
+                dst = rng.choice(other_files)
+            else:
+                dst = new_dst
         src_entry = entries.pop(src)
         entries[dst] = src_entry
         touched_files.add(dst)
@@ -185,24 +230,38 @@ def _generate_one_call(rng, step, live_dirs, entries, inodes, next_inode, touche
     return {"call": "ack", "token": rng.choice(("new", f"t{step}"))}, next_inode
 
 
-def generate_oplog(rng):
+def generate_oplog(rng, profile="mixed"):
     """Generate a valid random operation log and observation list from docs/MODEL.md section 3."""
-    setup, live_dirs, entries, inodes = _build_setup(rng)
+    if profile not in PROFILES:
+        raise ValueError(f"unknown profile {profile!r}; expected one of {PROFILES}")
+    setup, live_dirs, entries, inodes = _build_setup(rng, profile=profile)
     touched_files = set(setup["files"].keys())
     touched_dirs = {"", *setup["dirs"]}
     next_inode = len(inodes) + 1
-    num_calls = rng.randint(1, 8)
+    num_calls = rng.randint(4, 8) if profile == "namespace" else rng.randint(1, 8)
     calls = []
+    last_kind = None
     for step in range(num_calls):
         call, next_inode = _generate_one_call(
-            rng, step, live_dirs, entries, inodes, next_inode, touched_files, touched_dirs
+            rng,
+            step,
+            profile,
+            live_dirs,
+            entries,
+            inodes,
+            next_inode,
+            touched_files,
+            touched_dirs,
+            last_kind,
         )
         calls.append(call)
+        last_kind = call["call"]
 
     file_pool = sorted(touched_files | {"absent_file"})
-    num_obs_files = rng.randint(1, min(3, len(file_pool)))
+    max_obs = 4 if profile == "namespace" else 3
+    num_obs_files = rng.randint(1, min(max_obs, len(file_pool)))
     observes = list(rng.sample(file_pool, k=num_obs_files))
-    if rng.random() < 0.6:
+    if rng.random() < (0.75 if profile == "namespace" else 0.6):
         dir_pool = sorted(touched_dirs | {"absent_dir"})
         for dpath in rng.sample(dir_pool, k=rng.randint(1, min(2, len(dir_pool)))):
             observes.append({"list": dpath})
@@ -227,17 +286,22 @@ def _encode_images(images):
     return sorted(encoded, key=lambda row: json.dumps(row, sort_keys=True))
 
 
-def run_diff(num_logs, seed=DEFAULT_SEED, *, ref_mod=None):
+def run_diff(num_logs, seed=DEFAULT_SEED, *, ref_mod=None, profile=None):
     """Compare production enumerate_log (pruning on) against ref_enumerator per crash point."""
+    if profile is not None and profile not in PROFILES:
+        raise ValueError(f"unknown profile {profile!r}; expected one of {PROFILES}")
     reference = _load_reference_module() if ref_mod is None else ref_mod
     rng = random.Random(seed)
     crash_points = 0
     differences = 0
     skipped = 0
+    profile_counts = {name: 0 for name in PROFILES}
     first_diff = None
 
     for _ in range(num_logs):
-        raw_log, observes = generate_oplog(rng)
+        chosen_profile = rng.choice(PROFILES) if profile is None else profile
+        profile_counts[chosen_profile] += 1
+        raw_log, observes = generate_oplog(rng, profile=chosen_profile)
         loaded = load_oplog(raw_log)
         for model in ("strict", "relaxed"):
             for torn in (False, True):
@@ -258,6 +322,7 @@ def run_diff(num_logs, seed=DEFAULT_SEED, *, ref_mod=None):
                         differences += 1
                         if first_diff is None:
                             first_diff = {
+                                "profile": chosen_profile,
                                 "oplog": raw_log,
                                 "observes": observes,
                                 "model": model,
@@ -272,6 +337,7 @@ def run_diff(num_logs, seed=DEFAULT_SEED, *, ref_mod=None):
     return {
         "seed": seed,
         "logs": num_logs,
+        "profiles": profile_counts,
         "crash_points": crash_points,
         "differences": differences,
         "skipped": skipped,
@@ -284,6 +350,7 @@ def _write_evidence(summary, path):
     payload = {
         "seed": summary["seed"],
         "logs": summary["logs"],
+        "profiles": summary["profiles"],
         "crash_points": summary["crash_points"],
         "differences": summary["differences"],
         "skipped": summary["skipped"],
@@ -312,7 +379,7 @@ def main(argv=None):
         f"compared {summary['logs']} logs, {summary['crash_points']} crash points, "
         f"{summary['differences']} differences, {summary['skipped']} skipped"
     )
-    if args.full and summary["differences"] == 0:
+    if args.full and args.seed == DEFAULT_SEED and summary["differences"] == 0:
         _write_evidence(summary, EVIDENCE_PATH)
     if summary["differences"] > 0:
         print(json.dumps(summary["first_diff"], indent=2, sort_keys=True))
