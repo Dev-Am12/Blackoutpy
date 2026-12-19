@@ -317,3 +317,22 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Mimicking one filesystem's `lseek` answer on a directory: rejected because the real answer differs between filesystems and between whence values, so any choice would be an unchecked approximation.
   - Recording the directory `lseek` as a known divergence: rejected because it is a simulator choice, not a platform quirk, and a refusal tells the user the truth.
 - **Consequences:** A save function that seeks a directory descriptor gets a clear refusal. The unit test for directory descriptors now states the POSIX errors and points at the conformance comparison as the authority. One mutant control needed more programs (400) because the generator's random stream shifted.
+
+## D-35: Model read-only observation calls and os.makedirs directly against volatile Vfs state
+
+- **Decision:** Add `blackoutpy/readcalls.py` to intercept `os.stat`, `os.lstat`, `os.fstat` (fake fds only), `os.listdir`, `os.access`, `os.makedirs`, and `os.path.{exists,lexists,isfile,isdir,islink,getsize}` (supporting three-part dotted names in `patch.py`). Read-only calls answer from volatile Vfs state and emit no log entries; `os.makedirs` emits parent-first `mkdir` calls via `Vfs.mkdir`; `stat` returns zeroed int and nanosecond timestamp fields (`st_size = 0` for directories, `st_ino = inode` for files and `0` for directories). Refuse `os.scandir`, `os.path.{getmtime,getatime,getctime}`, `os.utime`, `os.chmod`, `os.chown`, and `os.readlink` by name with alternatives.
+- **Context:** Unpatched `os.path.exists`, `os.stat`, `os.listdir`, `os.access`, and `os.makedirs` queried the nonexistent real disk, silently changing saver control flow (for example skipping `.bak` rename branches) or blaming user code with `FileNotFoundError`.
+- **Alternatives rejected:**
+  - Patching only `os.stat` and not `os.path.*`: rejected because on Windows and newer interpreters several `os.path` helpers call C functions directly without going through Python's `os.stat`.
+  - Patching `pathlib.Path` methods directly: rejected because `Path.exists`, `is_file`, `is_dir`, `stat`, and `mkdir(parents=True, exist_ok=True)` automatically delegate to the patched `os`/`os.path` layer.
+  - Recording observation calls in the operation log: rejected because observations do not mutate durability state and are not part of the model vocabulary.
+- **Consequences:** Common `.bak` and `os.makedirs(..., exist_ok=True)` savers now execute their true branches without touching the real disk, while unmodelled metadata/scandir calls fail loudly.
+
+## D-36: Read FakeFds._get for os.fstat and keep conformance stat_size/makedirs constrained
+
+- **Decision:** In `blackoutpy/readcalls.py`, implement `os.fstat` on fake descriptors using `FakeFds._get(fd)` plus public `vfs.size(entry.inode)` so `blackoutpy/fds.py` stays untouched in this step. In `tools/conformance_programs.py`, keep `stat_size` targeting file names (not directories, whose POSIX `st_size` is filesystem metadata rather than `0`) and keep `makedirs` targeting directory names (`e`, `e/sub`, `d`, `d/sub`) so Windows does not attempt to open a newly created directory as a file.
+- **Context:** `FakeFds.size_of(fd)` raises `EISDIR` on directory descriptors and does not return the inode id needed for `st_ino`, and POSIX directory `st_size` varies by filesystem.
+- **Alternatives rejected:**
+  - Editing `blackoutpy/fds.py` to add a public stat accessor: rejected because `fds.py` is outside the allowed files for this step.
+  - Allowing `makedirs` on file-slot names in conformance: rejected because it turns `"a"` into a directory that later Windows file steps cannot exclude via `DIR_NAMES`.
+- **Consequences:** `os.fstat` accurately reports `st_ino` and directory mode without modifying `fds.py`, and POSIX conformance avoids false directory-size mismatches.

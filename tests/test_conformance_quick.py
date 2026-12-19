@@ -152,6 +152,25 @@ class ConformanceQuickTests(unittest.TestCase):
         shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
         self.assertLessEqual(len(shrunk), 8, msg=f"shrunk program too long: {shrunk}")
 
+    def test_B_control_exists_always_true_caught(self):
+        """Control: os.path.exists always returning True must diverge within 400 programs."""
+        from blackoutpy import patch as patch_mod
+
+        orig_build = patch_mod.build_read_replacements
+
+        def bad_build(vfs, fds, root, orig, map_path):
+            repl = orig_build(vfs, fds, root, orig, map_path)
+            repl["os.path.exists"] = lambda _path: True
+            return repl
+
+        with mock.patch.object(patch_mod, "build_read_replacements", bad_build):
+            summary = conformance.run_conformance(
+                programs=400, seed=20261219, stop_on_unexpected=True
+            )
+        self.assertTrue(summary["unexpected_divergences"], msg="missed exists-always-True bug")
+        shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
+        self.assertLessEqual(len(shrunk), 8, msg=f"shrunk program too long: {shrunk}")
+
     def test_C_determinism_out_files_byte_identical(self):
         """Two CLI runs with the same seed must write byte-identical UTF-8 LF JSON files."""
         with tempfile.TemporaryDirectory() as tmp:

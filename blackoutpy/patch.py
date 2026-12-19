@@ -12,6 +12,7 @@ import os
 
 from blackoutpy.errors import BlackoutpyError, UnsupportedCallError
 from blackoutpy.rawio import open_virtual
+from blackoutpy.readcalls import READ_MODELED_NAMES, build_read_replacements
 
 
 DEFAULT_ROOT = r"Z:\__blackoutpy__\root" if os.name == "nt" else "/__blackoutpy__/root"
@@ -24,14 +25,35 @@ _REFUSED_SPEC = (
     ("os.sendfile", "read and write in chunks through open()"),
     ("os.copy_file_range", "read and write in chunks through open()"),
     ("os.sync", "call os.fsync(fd) on each file and directory descriptor"),
+    ("os.scandir", "use os.listdir(path) to list directory names"),
+    ("os.path.getmtime", "timestamps are not modelled"),
+    ("os.path.getatime", "timestamps are not modelled"),
+    ("os.path.getctime", "timestamps are not modelled"),
+    ("os.utime", "permissions, ownership and times are not modelled"),
+    ("os.chmod", "permissions, ownership and times are not modelled"),
+    ("os.chown", "permissions, ownership and times are not modelled"),
+    ("os.readlink", "symlinks are not modelled; use a regular file path"),
 )
 
 _MODULES = {"builtins": builtins, "io": io, "os": os}
 
 
+def _resolve_parent_and_attr(dotted):
+    parts = dotted.split(".")
+    target = _MODULES[parts[0]]
+    for part in parts[1:-1]:
+        target = getattr(target, part)
+    return target, parts[-1]
+
+
 def _exists_attr(dotted):
-    mod_name, attr = dotted.split(".")
-    return hasattr(_MODULES[mod_name], attr)
+    parts = dotted.split(".")
+    target = _MODULES[parts[0]]
+    for part in parts[1:]:
+        if not hasattr(target, part):
+            return False
+        target = getattr(target, part)
+    return True
 
 
 REFUSED = {name: alt for name, alt in _REFUSED_SPEC if _exists_attr(name)}
@@ -52,7 +74,7 @@ _MODELED_NAMES = (
     "os.remove",
     "os.mkdir",
     "os.rmdir",
-)
+) + READ_MODELED_NAMES
 
 PATCHED_NAMES = _MODELED_NAMES + tuple(REFUSED.keys())
 
@@ -281,6 +303,7 @@ def _build_replacements(vfs, fds, root, orig):
     }
     if "os.fdatasync" in orig:
         replacements["os.fdatasync"] = _os_fdatasync
+    replacements.update(build_read_replacements(vfs, fds, root, orig, map_path))
     for name, alt in REFUSED.items():
         replacements[name] = _make_refused(name, alt)
     return replacements
@@ -295,12 +318,12 @@ def install(vfs, fds, root=DEFAULT_ROOT):
         )
     saved = {}
     for name in PATCHED_NAMES:
-        mod_name, attr = name.split(".")
-        saved[name] = getattr(_MODULES[mod_name], attr)
+        parent, attr = _resolve_parent_and_attr(name)
+        saved[name] = getattr(parent, attr)
     replacements = _build_replacements(vfs, fds, root, saved)
     for name, func in replacements.items():
-        mod_name, attr = name.split(".")
-        setattr(_MODULES[mod_name], attr, func)
+        parent, attr = _resolve_parent_and_attr(name)
+        setattr(parent, attr, func)
     _ACTIVE = True
     return saved
 
@@ -310,7 +333,7 @@ def restore(saved):
     global _ACTIVE
     try:
         for name, func in saved.items():
-            mod_name, attr = name.split(".")
-            setattr(_MODULES[mod_name], attr, func)
+            parent, attr = _resolve_parent_and_attr(name)
+            setattr(parent, attr, func)
     finally:
         _ACTIVE = False

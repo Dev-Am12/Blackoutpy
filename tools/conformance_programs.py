@@ -145,21 +145,35 @@ def _gen_fd_step(rng, fd_slot):
 
 def _gen_namespace_step(rng, known_files):
     choice = rng.choices(
-        ("replace", "rename", "unlink", "mkdir", "rmdir", "fsyncdir"),
-        weights=(30, 16, 18, 14, 10, 12),
+        (
+            "replace", "rename", "unlink", "mkdir", "rmdir", "fsyncdir",
+            "stat_size", "exists", "listdir", "makedirs",
+        ),
+        weights=(22, 12, 14, 10, 8, 8, 12, 14, 10, 10),
         k=1,
     )[0]
     if choice in ("replace", "rename"):
         src = _pick_name(rng, known_files, prefer_existing=rng.random() < 0.85)
         dst = _pick_name(rng, known_files, prefer_existing=rng.random() < 0.5)
         if dst == src and rng.random() < 0.85:
-            others = [name for name in NAMES if name != src]
-            dst = rng.choice(others)
+            dst = rng.choice([name for name in NAMES if name != src])
         return {"op": choice, "src": src, "dst": dst}
     if choice == "unlink":
         return {"op": "unlink", "path": _pick_name(rng, known_files, prefer_existing=True)}
     if choice in ("mkdir", "rmdir"):
         return {"op": choice, "path": rng.choice(("e", "d"))}
+    if choice == "stat_size":
+        return {"op": "stat_size", "path": _pick_name(rng, known_files, prefer_existing=True)}
+    if choice == "exists":
+        return {"op": "exists", "path": rng.choice(NAMES + ("d", "e"))}
+    if choice == "listdir":
+        return {"op": "listdir", "path": rng.choice(DIR_NAMES + ("a", "b"))}
+    if choice == "makedirs":
+        return {
+            "op": "makedirs",
+            "path": rng.choice(("e", "e/sub", "d", "d/sub")),
+            "exist_ok": rng.choice((False, True)),
+        }
     return {"op": "fsyncdir", "path": rng.choice(DIR_NAMES)}
 
 
@@ -296,8 +310,16 @@ def _exec_step(step, root, streams, fds):
         fn(_join_root(root, step["src"]), _join_root(root, step["dst"]))
         return None
     if op in ("unlink", "mkdir", "rmdir"):
-        fn = getattr(os, op)
-        fn(_join_root(root, step["path"]))
+        getattr(os, op)(_join_root(root, step["path"]))
+        return None
+    if op == "stat_size":
+        return os.stat(_join_root(root, step["path"])).st_size
+    if op == "exists":
+        return os.path.exists(_join_root(root, step["path"]))
+    if op == "listdir":
+        return sorted(os.listdir(_join_root(root, step["path"])))
+    if op == "makedirs":
+        os.makedirs(_join_root(root, step["path"]), exist_ok=step["exist_ok"])
         return None
     if op.startswith("os_"):
         fd = fds.get(step["fd"])

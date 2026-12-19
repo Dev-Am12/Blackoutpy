@@ -102,15 +102,20 @@ Verdicts:
 - Directory renames (refused with `VfsUnsupportedError` naming the operation).
 - Disk-full errors.
 - Crashes during recovery.
-- `pathlib`, `tempfile`, and `shutil` (not yet supported in full): today `pathlib.Path.write_bytes` routes through
-  `open()` while `pathlib.Path.exists()` and `os.path.exists()` are not intercepted and return `False` on virtual
-  files; `tempfile.NamedTemporaryFile` and `tempfile.mkstemp` generate random names and fail with
-  `NondeterminismError`; plain `shutil.copyfile` and `shutil.move` work on regular files where `os.sendfile` and
-  `os.copy_file_range` are absent, while those copy helpers are refused where present.
+- `tempfile` and `shutil` (not yet supported in full): `os.path.exists`, `os.path.isfile`, `os.path.isdir`,
+  `os.path.lexists`, `os.path.islink`, `os.path.getsize`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`,
+  `os.access`, and `os.makedirs` are modelled against the volatile virtual disk (and `pathlib.Path.exists`,
+  `is_file`, `is_dir`, `stat`, and `mkdir(parents=True, exist_ok=True)` follow them); `os.scandir`, `os.walk`,
+  `os.utime`, `os.chmod`, `os.chown`, `os.readlink`, and `os.path.getmtime`/`getatime`/`getctime` are refused
+  (`pathlib.Path.iterdir` works where it calls `os.listdir` and refuses via `os.scandir` where it uses `scandir`);
+  `tempfile.NamedTemporaryFile` and `tempfile.mkstemp` still fail with `NondeterminismError`; plain `shutil.copyfile`
+  and `shutil.move` work on Windows where `os.sendfile` and `os.copy_file_range` are absent, while `shutil.copyfile`
+  on POSIX is refused because it calls `os.sendfile`.
 - `fsync` failure (`EIO`) is not injected yet during `run_recorded` or CLI runs.
 - Save functions that read files other than through the supported intercepted calls (`open`, `io.open`, `os.open`,
   `os.read`, `os.write`, `os.lseek`, `os.fsync`, `os.fdatasync`, `os.replace`, `os.rename`, `os.unlink`, `os.remove`,
-  `os.mkdir`, `os.rmdir`).
+  `os.mkdir`, `os.rmdir`, `os.makedirs`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`, `os.access`, and
+  `os.path.{exists,lexists,isfile,isdir,islink,getsize}`).
 
 ## Decisions
 

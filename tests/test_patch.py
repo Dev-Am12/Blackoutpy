@@ -15,9 +15,11 @@ from blackoutpy.vfs import Vfs
 
 
 def _resolve_dotted(name):
-    mod_name, attr = name.split(".")
-    mod = {"builtins": builtins, "io": io, "os": os}[mod_name]
-    return getattr(mod, attr)
+    parts = name.split(".")
+    obj = {"builtins": builtins, "io": io, "os": os}[parts[0]]
+    for part in parts[1:]:
+        obj = getattr(obj, part)
+    return obj
 
 
 class PatchTests(unittest.TestCase):
