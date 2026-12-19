@@ -1,0 +1,208 @@
+"""Front-door property exploration without pruning (full tree observation)."""
+
+from dataclasses import dataclass
+
+from blackoutpy.enumerate import DEFAULT_MAX_STATES, DEFAULT_SEED, check_property
+from blackoutpy.errors import BlackoutpyError, UsageError
+from blackoutpy.model import ABSENT, OpLog, load_oplog, split_path
+from blackoutpy.session import RecordedRun, activate, run_recorded
+from blackoutpy.verdicts import VerdictRecord, combine, single
+from blackoutpy.vfs import Vfs
+
+
+@dataclass(frozen=True)
+class ExploreResult:
+    """Result of evaluating one or more properties over a recorded operation log."""
+
+    recorded: RecordedRun
+    log: OpLog
+    observes: tuple
+    model: str
+    torn: bool
+    seed: int
+    max_states: int
+    verdicts: dict[str, VerdictRecord]
+    violation_messages: dict[str, str]
+    sampled_info: tuple[tuple[str, int, int, int], ...]
+    exit_code: int
+
+
+def _ancestors(path):
+    """Yield every ancestor directory path of path (including root '')."""
+    cur = path
+    while True:
+        parent, _ = split_path(cur)
+        yield parent
+        if parent == "":
+            return
+        cur = parent
+
+
+def build_full_observes(log):
+    """Build an observation set covering every file and directory named in log."""
+    files = set()
+    dirs = {""}
+    for dpath in log.setup_dirs:
+        dirs.add(dpath)
+        dirs.update(_ancestors(dpath))
+    for path, _ in log.setup_files:
+        files.add(path)
+        dirs.update(_ancestors(path))
+    for call in log.calls:
+        kind = call["call"]
+        if kind in ("create", "unlink"):
+            files.add(call["path"])
+            dirs.update(_ancestors(call["path"]))
+        elif kind in ("mkdir", "rmdir", "fsyncdir"):
+            dpath = call["path"]
+            dirs.add(dpath)
+            if dpath != "":
+                dirs.update(_ancestors(dpath))
+        elif kind == "rename":
+            for key in ("src", "dst"):
+                files.add(call[key])
+                dirs.update(_ancestors(call[key]))
+    ordered_files = sorted(files)
+    ordered_dirs = [{"list": d} for d in sorted(dirs)]
+    return ordered_files + ordered_dirs
+
+
+def _rebuild_vfs_from_image(observes, image):
+    """Rebuild a volatile Vfs from a full-tree observed image."""
+    raw_dirs = []
+    files = {}
+    for item, value in zip(observes, image):
+        if value is ABSENT:
+            continue
+        if isinstance(item, dict) and "list" in item:
+            dpath = item["list"]
+            if dpath != "":
+                raw_dirs.append(dpath)
+        else:
+            files[item] = value
+    dirs = sorted(raw_dirs, key=lambda d: (d.count("/"), d))
+    return Vfs(dirs=dirs, files=files)
+
+
+def _wrap_checker(prop_name, check_fn, observes, root, cache, messages):
+    """Wrap check(root, acked) as an image-level checker with per-(image, prop, acked) caching."""
+    def _checker(image, acked):
+        key = (image, prop_name, acked)
+        if key in cache:
+            return cache[key]
+        vfs = _rebuild_vfs_from_image(observes, image)
+        try:
+            with activate(vfs, root=root):
+                outcome = check_fn(root, acked)
+        except BlackoutpyError:
+            raise
+        except Exception as exc:
+            messages[key] = f"{type(exc).__name__}: {exc}"
+            cache[key] = False
+            return False
+
+        if outcome is None or outcome is True:
+            cache[key] = True
+            return True
+        if outcome is False:
+            messages[key] = "check returned False"
+            cache[key] = False
+            return False
+        if isinstance(outcome, str) and outcome:
+            messages[key] = outcome
+            cache[key] = False
+            return False
+        messages[key] = f"check returned {outcome!r}"
+        cache[key] = False
+        return False
+
+    return _checker
+
+
+def explore_properties(
+    recorded,
+    properties,
+    *,
+    model="both",
+    torn=False,
+    seed=DEFAULT_SEED,
+    max_states=DEFAULT_MAX_STATES,
+):
+    """Evaluate named check(root, acked) properties across recorded's operation log."""
+    if model not in ("both", "strict", "relaxed"):
+        raise UsageError(f"invalid model {model!r}; expected 'both', 'strict', or 'relaxed'")
+    log = load_oplog(recorded.oplog)
+    observes = build_full_observes(log)
+    cache = {}
+    messages = {}
+    verdicts = {}
+    violation_messages = {}
+    sampled_info = []
+
+    for prop_name, check_fn in properties.items():
+        wrapped = _wrap_checker(prop_name, check_fn, observes, recorded.root, cache, messages)
+        if model == "both":
+            sv = check_property(
+                log, "strict", observes, wrapped, torn=torn, prune=False,
+                max_states=max_states, seed=seed,
+            )
+            rv = check_property(
+                log, "relaxed", observes, wrapped, torn=torn, prune=False,
+                max_states=max_states, seed=seed,
+            )
+            rec = combine(sv, rv)
+        else:
+            mv = check_property(
+                log, model, observes, wrapped, torn=torn, prune=False,
+                max_states=max_states, seed=seed,
+            )
+            rec = single(mv)
+        verdicts[prop_name] = rec
+        sampled_info.extend(rec.sampled_crash_points)
+        if rec.failing_verdict is not None:
+            fv = rec.failing_verdict
+            violation_messages[prop_name] = messages.get(
+                (fv.failing_image, prop_name, fv.acked), ""
+            )
+
+    exit_code = 1 if any(r.failing_verdict is not None for r in verdicts.values()) else 0
+    return ExploreResult(
+        recorded=recorded,
+        log=log,
+        observes=tuple(observes),
+        model=model,
+        torn=bool(torn),
+        seed=seed,
+        max_states=max_states,
+        verdicts=verdicts,
+        violation_messages=violation_messages,
+        sampled_info=tuple(sampled_info),
+        exit_code=exit_code,
+    )
+
+
+def explore(
+    workload,
+    check,
+    *,
+    setup=None,
+    model="both",
+    torn=False,
+    seed=DEFAULT_SEED,
+    max_states=DEFAULT_MAX_STATES,
+):
+    """Record workload against setup and check one property named 'CHECK'."""
+    dirs = ()
+    files = None
+    if setup is not None:
+        dirs = setup.get("dirs", ())
+        files = setup.get("files")
+    recorded = run_recorded(workload, dirs=dirs, files=files)
+    return explore_properties(
+        recorded,
+        {"CHECK": check},
+        model=model,
+        torn=torn,
+        seed=seed,
+        max_states=max_states,
+    )

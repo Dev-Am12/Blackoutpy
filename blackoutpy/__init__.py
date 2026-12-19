@@ -24,6 +24,8 @@ if _version_error is not None:
 
 __version__ = "0.1.0"
 
+from blackoutpy.explore import explore  # noqa: E402
+from blackoutpy.saver import check_saver  # noqa: E402
 from blackoutpy.session import ack, run_recorded  # noqa: E402
 
-__all__ = ["__version__", "ack", "run_recorded"]
+__all__ = ["__version__", "ack", "check_saver", "explore", "run_recorded"]

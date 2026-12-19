@@ -201,3 +201,45 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Re-implementing the buffering rule in pure Python so that all versions agree: rejected because the project relies on CPython's real C classes (never `_pyio`) to decide when bytes reach the disk.
   - Hard-coding per-version expectations: rejected because it would only restate the interpreter's behaviour and break on the next release.
 - **Consequences:** A save function that writes exactly 8192 bytes in one call can be chunked differently on Python 3.11 and 3.12 than on 3.13 and later, so a verdict is a statement about the code on the interpreter that ran it (reports print the Python version). The README names this limit.
+
+## D-22: Default to both strict and relaxed with torn writes off
+
+- **Decision:** `explore()` and `check_saver()` default to `model="both"` and `torn=False`, using `enumerate.DEFAULT_SEED` and printing the seed in every report.
+- **Context:** Ordinary savers should be evaluated across both POSIX models without unexpectedly blowing up the state space on the default call.
+- **Alternatives rejected:**
+  - Defaulting `torn=True`: rejected because it multiplies candidate worlds and makes sampled `NO FAILURE FOUND` results more likely on ordinary code.
+- **Consequences:** Callers opt into torn writes explicitly with `torn=True`, and reports state both the active model set and `torn writes: on | off`.
+
+## D-23: Use full-tree observation without pruning in the front door
+
+- **Decision:** `explore_properties()` builds an observation set containing every file path and directory listing (including root `""`) referenced anywhere in the operation log and runs with `prune=False`.
+- **Context:** The observation contract and read trap (step 3.8) do not exist yet, so pruning against a user-supplied check would be unsound if the check reads an undeclared file.
+- **Alternatives rejected:**
+  - Heuristic pruning based only on target paths: rejected because a check reading any other file could silently miss a failure, causing a false `SAFE`.
+- **Consequences:** Every world check sees the complete virtual tree rebuilt from the observed image; step 3.8 will introduce opt-in pruning with the read trap.
+
+## D-24: Run checks on a rebuilt Vfs under interception
+
+- **Decision:** A check callable (`check(root, acked)` or the loader inside `check_saver`) runs against a fresh `Vfs` rebuilt from the observed image under the same `VIRTUAL_ROOT`. `None` or `True` passes; `False`, non-empty strings, and ordinary exceptions fail with a message; `BlackoutpyError` propagates as exit 2.
+- **Context:** User loaders and checks use ordinary `open()` calls against the root path they were given, and tool errors (such as unsupported calls inside a check) must not be disguised as crash-consistency failures.
+- **Alternatives rejected:**
+  - Passing raw byte dicts to user checks: rejected because real loaders expect a filesystem path.
+  - Catching `BlackoutpyError` as a violation: rejected because it would turn tool errors into fake failing worlds.
+- **Consequences:** Checks reuse the same interception layer as savers, and tool errors exit with code 2 cleanly.
+
+## D-25: Derive check_saver's starting durable state by running save(path, old)
+
+- **Decision:** `check_saver()` runs `save(path, old)` once on an empty `data` directory at `<root>/data/state.json`, verifies `load(path) == old`, snapshots the resulting volatile state via public `Vfs` methods as the setup of the main run, runs `save(path, new)` followed by `ack("new")`, and verifies `load(path) == new` before exploration.
+- **Context:** This ensures the starting durable file matches the exact byte format produced by the user's own saver and catches argument-order or round-trip bugs before exploring worlds.
+- **Alternatives rejected:**
+  - Writing `json.dumps(old)` directly as setup: rejected because user savers may use custom encodings, headers, or layouts.
+- **Consequences:** Both sanity checks raise `UsageError` (exit 2) with guidance on `order=` and round-tripping when saver and loader disagree.
+
+## D-26: Classify S1's earliest cut after truncate under Cause C
+
+- **Decision:** In `blackoutpy/report.py`, Cause C matches when a size change `S` on an inode persisted and any write `W` on the same inode is not persisted (either lost before the cut or not yet emitted before the cut, as in S1 at `k = 1`). The `lost:` line continues to report strictly operations emitted before the cut.
+- **Context:** S1 fails first at crash point `k = 1` immediately after `truncate data/state.json to 0 bytes`, before `write` is emitted. Under the strict before-cut interpretation alone, S1 would fall through to generic Cause D instead of Cause C.
+- **Alternatives rejected:**
+  - Reporting Cause D for S1 at `k = 1`: rejected because it hides the concrete in-place-overwrite diagnosis requested for S1.
+  - Listing future un-emitted calls in `lost:`: rejected because a call after the power cut was never lost.
+- **Consequences:** `lost:` remains exact (`nothing before the cut was lost` for S1 at `k = 1`) while `cause:` accurately identifies the in-place overwrite (Cause C).

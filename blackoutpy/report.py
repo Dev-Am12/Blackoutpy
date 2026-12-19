@@ -1,0 +1,253 @@
+"""ASCII deterministic power-cut reports and bp1 replay tokens."""
+
+import base64
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+import platform
+
+from blackoutpy.model import SECTOR_SIZE
+from blackoutpy.rawio import VIRTUAL_BUFFER_SIZE
+
+
+CAUSE_A = (
+    "the rename reached the disk before the new file's contents did, so the new name "
+    "points at a file with missing data. Fix: fsync the file before renaming it."
+)
+CAUSE_C = (
+    "the file's size reached the disk without the bytes that belong to it "
+    "(an in-place overwrite or an unsafe append). Fix: write a new temporary file, "
+    "fsync it, rename it over the original, then fsync the directory."
+)
+CAUSE_B = (
+    "the program reported success before everything that makes the data durable had "
+    "completed, so the old state came back. Fix: fsync the file, rename it, fsync the "
+    "directory, and only then report success."
+)
+CAUSE_D = (
+    "some operations before the power cut had reached the disk and others had not, "
+    "in an order your check does not accept."
+)
+
+
+@dataclass(frozen=True)
+class Report:
+    """Rendered report text, exit code, verdict records, and failing metadata."""
+
+    text: str
+    exit_code: int
+    verdicts: dict
+    oplog: dict
+    failing_details: dict
+
+    def __str__(self):
+        return self.text
+
+
+def shorten(text, limit=140):
+    """Shorten text to at most limit characters using '...' when truncated."""
+    if len(text) <= limit:
+        return text
+    return text[: limit - 3] + "..."
+
+
+def _inode_paths_per_call(log):
+    """Map each call index to the inode->path snapshot valid when that call ran."""
+    current = {}
+    for inode_id, (path, _) in enumerate(log.setup_files, start=1):
+        current[inode_id] = path
+    path_to_inode = {path: inode_id for inode_id, path in current.items()}
+    snapshots = []
+    for call in log.calls:
+        snapshots.append(dict(current))
+        kind = call["call"]
+        if kind == "create":
+            current[call["inode"]] = call["path"]
+            path_to_inode[call["path"]] = call["inode"]
+        elif kind == "rename":
+            src, dst = call["src"], call["dst"]
+            ino = path_to_inode.pop(src, None)
+            if ino is not None:
+                path_to_inode[dst] = ino
+                current[ino] = dst
+        elif kind == "unlink":
+            path_to_inode.pop(call["path"], None)
+    return snapshots
+
+
+def _format_step(call, inode_paths):
+    kind = call["call"]
+    if kind in ("create", "mkdir", "unlink", "rmdir"):
+        return f"{kind} {call['path']}"
+    if kind == "rename":
+        return f"rename {call['src']} -> {call['dst']}"
+    if kind == "write":
+        nbytes = len(bytes.fromhex(call["data"]["hex"]))
+        path = inode_paths.get(call["inode"], f"inode {call['inode']}")
+        return f"write {nbytes} bytes at offset {call['offset']} of {path}"
+    if kind == "truncate":
+        path = inode_paths.get(call["inode"], f"inode {call['inode']}")
+        return f"truncate {path} to {call['size']} bytes"
+    if kind in ("fsync", "fdatasync"):
+        path = inode_paths.get(call["inode"], f"inode {call['inode']}")
+        return f"{kind} {path}"
+    if kind == "fsyncdir":
+        dpath = call["path"] if call["path"] else "."
+        return f"fsync directory {dpath}"
+    return f"acknowledge {call['token']}"
+
+
+def _format_lost(log, k, world, snapshots):
+    persisted = {op.op_id: torn_at for op, torn_at in world.choices}
+    ops_by_call = {}
+    for op in log.micro_ops:
+        if op.call_index < k:
+            ops_by_call.setdefault(op.call_index, []).append(op)
+
+    parts = []
+    for idx in range(k):
+        ops = ops_by_call.get(idx)
+        if not ops:
+            continue
+        step_text = _format_step(log.calls[idx], snapshots[idx])
+        torn_op = next(
+            (op for op in ops if op.kind == "W" and persisted.get(op.op_id) is not None),
+            None,
+        )
+        if torn_op is not None:
+            j = persisted[torn_op.op_id]
+            kept = ((torn_op.offset // SECTOR_SIZE) + j) * SECTOR_SIZE - torn_op.offset
+            parts.append(
+                f"step {idx + 1} ({step_text} : only the first {kept} of "
+                f"{len(torn_op.data)} bytes reached the disk)"
+            )
+        elif any(op.op_id not in persisted for op in ops):
+            parts.append(f"step {idx + 1} ({step_text})")
+
+    return ", ".join(parts) if parts else "nothing before the cut was lost"
+
+
+def _select_cause(prop_name, log, k, world):
+    persisted = {op.op_id: (op, torn_at) for op, torn_at in world.choices}
+    lost_before_k = [
+        op
+        for op in log.micro_ops
+        if op.call_index < k
+        and (op.op_id not in persisted or persisted[op.op_id][1] is not None)
+    ]
+
+    for op, _ in persisted.values():
+        if op.kind == "L" and op.group_id is not None:
+            if any(
+                lo.kind in ("W", "S") and lo.inode == op.target and lo.op_id < op.op_id
+                for lo in lost_before_k
+            ):
+                return CAUSE_A
+
+    # Also treat a later un-emitted W on the same inode as missing when an S persisted
+    # (for example S1's earliest failing cut right after truncate before write runs).
+    unpersisted_writes = [
+        op
+        for op in log.micro_ops
+        if op.kind == "W"
+        and (op.op_id not in persisted or persisted[op.op_id][1] is not None)
+    ]
+    for op, _ in persisted.values():
+        if op.kind == "S" and any(wo.inode == op.inode for wo in unpersisted_writes):
+            return CAUSE_C
+
+    if prop_name == "DURABILITY":
+        return CAUSE_B
+    return CAUSE_D
+
+
+def make_replay_token(oplog_dict, k, model_name, torn, world, seed):
+    """Build a canonical bp1.<base64url> replay token for a failing world."""
+    canonical_log = json.dumps(oplog_dict, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    payload = {
+        "v": 1,
+        "k": k,
+        "model": model_name,
+        "torn": bool(torn),
+        "world": sorted(op.op_id for op, _ in world.choices),
+        "seed": seed,
+        "log": hashlib.sha256(canonical_log).hexdigest()[:16],
+    }
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    encoded = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+    return f"bp1.{encoded}"
+
+
+def _format_search_line(result):
+    total_cps = len(result.log.calls) + 1
+    if not result.sampled_info:
+        return f"exhaustive at all {total_cps} crash points"
+    cps = sorted({k for _, k, _, _ in result.sampled_info})
+    checked = sum(c for _, _, c, _ in result.sampled_info)
+    total = sum(t for _, _, _, t in result.sampled_info)
+    cp_list = ", ".join(str(k) for k in cps)
+    return f"sampled at crash points {cp_list}: {checked} of {total} worlds"
+
+
+def _format_failure_block(prop_name, record, result, snapshots):
+    fv = record.failing_verdict
+    k = fv.crash_point
+    world = fv.failing_world
+    lines = [
+        "",
+        f"{prop_name} failure: smallest failing timeline (model: {record.failing_model})",
+    ]
+    for idx in range(k):
+        lines.append(f"   {idx + 1}. {_format_step(result.log.calls[idx], snapshots[idx])}")
+    lines.append("   ---------- POWER CUT HERE ----------")
+    lines.append(f"   lost:      {_format_lost(result.log, k, world, snapshots)}")
+    recovered = shorten(result.violation_messages.get(prop_name, ""))
+    lines.append(f"   recovered: {recovered}")
+    cause = _select_cause(prop_name, result.log, k, world)
+    lines.append(f"   cause:     {cause}")
+    token = make_replay_token(
+        result.recorded.oplog, k, record.failing_model, result.torn, world, result.seed
+    )
+    lines.append(f"replay token: {token}")
+    return lines, {"crash_point": k, "model": record.failing_model, "cause": cause, "token": token}
+
+
+def build_saver_report(save_name, params_text, order, order_source, loader_name, old_val, result):
+    """Render a deterministic ASCII report for check_saver()."""
+    models_text = "strict, relaxed" if result.model == "both" else result.model
+    torn_text = "on" if result.torn else "off"
+    old_repr = ascii(old_val)
+    lines = [
+        "Blackoutpy power-cut report",
+        f"saver:      {save_name}({params_text})   argument order: {order} ({order_source})",
+        f"loader:     {loader_name}(path)",
+        f"scenario:   the file holds {old_repr}; {save_name}(new) runs; then the program reports success",
+        f"models:     {models_text}   torn writes: {torn_text}",
+        (
+            f"settings:   buffer size {VIRTUAL_BUFFER_SIZE} bytes | seed {result.seed} | "
+            f"python {platform.python_version()} | platform {os.name}"
+        ),
+        f"search:     {_format_search_line(result)}",
+        "",
+        f"ATOMICITY   {result.verdicts['ATOMICITY'].text}",
+        f"DURABILITY  {result.verdicts['DURABILITY'].text}",
+    ]
+
+    snapshots = _inode_paths_per_call(result.log)
+    failing_details = {}
+    for prop_name in ("ATOMICITY", "DURABILITY"):
+        rec = result.verdicts[prop_name]
+        if rec.failing_verdict is not None:
+            block, detail = _format_failure_block(prop_name, rec, result, snapshots)
+            lines.extend(block)
+            failing_details[prop_name] = detail
+
+    text = "\n".join(lines) + "\n"
+    return Report(
+        text=text,
+        exit_code=result.exit_code,
+        verdicts=dict(result.verdicts),
+        oplog=result.recorded.oplog,
+        failing_details=failing_details,
+    )
