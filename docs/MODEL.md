@@ -49,10 +49,10 @@ An operation log is a JSON object:
 - **M3.1** Paths are relative to the root, use `/` as separator, have no leading or trailing `/`, and contain no `.` or `..` components. The root directory has the path `""`. The directory part of `a/b/c` is `a/b`; the name is `c`. The directory part of `c` is `""`.
 - **M3.2** Binary data is `{"hex": "..."}` (lowercase or uppercase hex, even length, possibly empty).
 - **M3.3** `setup.dirs` lists directories that exist durably, every parent before its children. `setup.files` maps paths to contents that exist durably. Every file's directory must be `""` or listed. Setup files get inode ids `1, 2, 3, ...` in ascending order of path (code-point order of the path string). `create` calls must use ids larger than the number of setup files and not used before.
-- **M3.17** `setup` and `calls` must both be present; `setup` holds `dirs` and `files`, each of which may be empty. Unknown keys anywhere are an input error. An operation log that breaks any rule of this section is an **input error**: implementations reject it with a message that names the call index. (The reference enumerator is allowed to be lenient on malformed input; the diff harness only feeds it well-formed operation-log files.)
+- **M3.17** `setup` and `calls` must both be present; `setup` holds `dirs` and `files`, each of which may be empty. Unknown keys are an input error in every object of the log: the top level, `setup`, each entry of `setup.files` values and each call object, including `data` objects. An operation log that breaks any rule of this section is an **input error**: implementations reject it with a message that names the call index for a call-level error, and names the offending key path (for example `setup.files` or `calls[3].data`) for a top-level or setup error. (The reference enumerator is allowed to be lenient on malformed input; the diff harness only feeds it well-formed operation-log files.)
 - **M3.18** The root path `""` is valid only as the path of `fsyncdir` and in a listing item. It is never a file path, never listed in `setup.dirs`, and never the path of `create`, `mkdir`, `unlink`, `rmdir` or either path of `rename`.
 - **M3.19** The parent directory of every path that is created, made or renamed to must exist in the volatile state. `fsyncdir` takes the root or an existing directory.
-- **M3.20** `write` and `truncate` are legal on an inode whose last name was removed. `ack` tokens are non-empty strings. `fail` is a JSON boolean; when absent it is false.
+- **M3.20** `write` and `truncate` are legal on an inode whose last name was removed. `ack` tokens are non-empty strings: any string of at least one character, whitespace included, is accepted. `fail` is a JSON boolean; when absent it is false.
 
 ### 3.2 Calls
 
@@ -162,7 +162,7 @@ At crash point 3 (after the rename), strict has worlds `t = 0 .. 4`; `d/settings
 
 ### 7.2 Exhaustive and sampled
 
-- **M7.3** A crash point is searched **exhaustively** when its world count is at most **16,384**. Otherwise it is **sampled**: the extremes (nothing optional persisted; everything persisted; each free unit persisted alone; each free unit missing while all others persist) plus seeded random choices, up to `max-states` worlds. The world count compared with 16,384 is the number of worlds actually enumerated, that is **after pruning** (M7.9 makes that sound); reports also give the unpruned count. For strict the extremes are the smallest and the largest allowed `t` and their neighbours. `max-states` is a hard cap: if it is smaller than the number of extremes, only the first `max-states` extremes, in the order listed here, are used.
+- **M7.3** A crash point is searched **exhaustively** when its world count is at most **16,384**. Otherwise it is **sampled**: the extremes (nothing optional persisted; everything persisted; each free unit persisted alone; each free unit missing while all others persist) plus seeded random choices, up to `max-states` worlds. The world count compared with 16,384 is the number of worlds actually enumerated, that is **after pruning** (M7.9 makes that sound); reports also give the unpruned count. For strict the extremes are, in this order, the smallest allowed `t`, the largest allowed `t`, the smallest plus one and the largest minus one, each only if it lies inside the allowed range and is not a duplicate. `max-states` is a hard cap: if it is smaller than the number of extremes, only the first `max-states` extremes, in the order listed here, are used.
 - **M7.4** A run is exhaustive only if every crash point was exhaustive. Reports always say which crash points were sampled, with the counts.
 - **M7.5** Worlds with equal observed images may be collapsed (deduplicated by a hash of the image). This is an optimisation and never changes a verdict.
 - **M7.6** Write coalescing is not used: merging writes would remove worlds that the relaxed model allows.
@@ -175,7 +175,7 @@ At crash point 3 (after the rename), strict has worlds `t = 0 .. 4`; `d/settings
 
 Pruning is an optimisation. It may skip choices that cannot change any observed image.
 
-- **M7.8** For a crash point `k`, let `R(k)` be the set of inodes that can be reached from an observed file item: every setup file whose path is an observed file item, and the target of every `L` emitted by calls below `k` whose path (`dir/name`) is an observed file item. A `W` or `S` on an inode outside `R(k)` is **prunable** at `k`. No `L` or `U` is ever prunable. An inode with a pruned micro-operation is **tainted** at `k`. A micro-operation that is already lost (section 6) is never a candidate and taints nothing.
+- **M7.8** For a crash point `k`, let `R(k)` be the set of **file inodes** that can be reached from an observed file item: every setup file whose path is an observed file item, and the target of every `L` emitted by calls below `k` whose path (`dir/name`) is an observed file item. Directory entries (`M`) have no inode in this model and never enter `R(k)`. A `W` or `S` on an inode outside `R(k)` is **prunable** at `k`. No `L` or `U` is ever prunable. An inode with a pruned micro-operation is **tainted** at `k`. A micro-operation that is already lost (section 6) is never a candidate and taints nothing.
 - **M7.9 Requirement P.** For every log, every crash point, every model and torn setting, the **set of observed images** computed with pruning equals the set computed without pruning. Forced and lost classification and the strict prefix order are always computed on the full micro-operation list; pruning only removes choices.
 - **M7.10 Why it holds.** The only ways to see the bytes of an inode are through a file item that resolves to it, and names are bound to inodes only by the setup and by `L` operations (there are no hard links or symlinks in the model). An inode outside `R(k)` is therefore bound to no observed name in any world of `W(k)`, so its data and size operations cannot change an image. Link, unlink and directory operations decide which inode a name resolves to and are never pruned.
 - **M7.11** Pruning is off when a recovery step is configured or when `O` is not known.
@@ -204,7 +204,7 @@ A **checker** judges one observed image and the acknowledged tokens. It yields t
 - **M8.4** Because strict worlds are a subset of relaxed worlds, a property that fails under strict fails under relaxed.
 - **M8.5** The verdict is a statement about the model, the inputs and the observed names; it is not a statement about any real disk.
 - **M8.6** With the torn option on, `strict` and `relaxed` in M8.2 mean strict-with-torn and relaxed-with-torn. The same saver can therefore read `SAFE` with torn off and `DEPENDS ON FILESYSTEM` with torn on: a torn append is visible only if its size change persists before its data, which strict forbids and relaxed allows (the S6 row).
-- **M8.7** A failing world found by a sampled search proves failure, so a failure is reported as `UNSAFE` (or `UNSAFE under relaxed` when only relaxed ran), marked as found by sampling. If strict only passed a sampled search and relaxed fails, the report says `fails under relaxed; no failure found under strict in N sampled worlds (not a proof)`.
+- **M8.7** A failing world found by a sampled search proves failure, so a failure is reported as `UNSAFE` (or `UNSAFE under relaxed` when only relaxed ran), marked as found by sampling. The `N` in "N sampled worlds" counts the candidate choices examined before image deduplication (as in M7.2). If strict only passed a sampled search and relaxed fails, the report says `fails under relaxed; no failure found under strict in N sampled worlds (not a proof)`.
 
 ### 8.3 Gallery checkers (used by `tests/golden_verdicts.json`)
 
@@ -238,3 +238,7 @@ Threads and signals; `mmap`; subprocesses; `sqlite3`; hard links, symlinks and e
 - Dan Luu, "Files are hard" for the rename, fsync and directory-fsync pitfalls.
 - Rebello et al., "Can Applications Recover from fsync Failures?" (USENIX ATC 2020) for the failed-fsync rule.
 - The LazyFS paper (VLDB 2024) for filesystem-level fault injection as the stronger, heavier alternative.
+
+## 12. Changelog
+
+- v1.1.1: clarified M3.17 (nested objects, error naming), M3.20 (non-empty token), M7.3 (strict neighbours and order), M7.8 (file inodes only), M8.7 (what N counts). Documentation only: no behaviour of the existing code or reference changes.
