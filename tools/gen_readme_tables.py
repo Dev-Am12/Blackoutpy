@@ -1,0 +1,151 @@
+"""Generate or check the README.md edge-case table derived from hostile/*.py."""
+
+import argparse
+import ast
+from pathlib import Path
+import sys
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_README = REPO_ROOT / "README.md"
+DEFAULT_HOSTILE_DIR = REPO_ROOT / "hostile"
+
+BEGIN_MARKER = "<!-- BEGIN hostile-table -->"
+END_MARKER = "<!-- END hostile-table -->"
+
+_DESCRIPTIONS = {
+    "accepted_chmod_utime.py": "chmod and utime run as counted no-ops",
+    "accepted_plain_twin.py": "plain safe save twin without chmod/utime",
+    "ack_after_last_op.py": "ack after final directory fsync",
+    "ack_twice_same_token.py": "ack called twice with same token",
+    "alias_import_save.py": "from os import fsync, replace",
+    "attr_import_save.py": "attribute-style os.fsync/os.replace twin",
+    "dotdot_escape.py": ".. escape past virtual root",
+    "double_close.py": "double close caught as OSError",
+    "endless_loop_load.py": "endless loop in load stopped by watchdog",
+    "endless_loop_save.py": "endless loop in save stopped by watchdog",
+    "long_filename.py": "180-character filename in safe save",
+    "mod_asyncio.py": "asyncio.run refused by name",
+    "mod_mmap.py": "mmap.mmap refused by name",
+    "mod_sqlite3.py": "sqlite3.connect refused by name",
+    "mod_subprocess.py": "subprocess.Popen refused via run",
+    "mod_sync_twin.py": "synchronous single-thread safe save twin",
+    "mod_threading.py": "threading.Thread.start refused by name",
+    "no_file_ops.py": "workload making no file change",
+    "os_error_exclusive_exists.py": "mode x on existing file caught",
+    "os_error_missing_file.py": "missing file open caught",
+    "os_error_open_dir.py": "open directory for write caught",
+    "read_outside_root_allowed.py": "read-only access outside root allowed",
+    "refused_copytree.py": "shutil.copytree refused by name",
+    "refused_hardlink.py": "os.link refused by name",
+    "refused_os_sync.py": "os.sync refused by name (POSIX)",
+    "refused_rmtree.py": "shutil.rmtree refused by name",
+    "refused_symlink.py": "os.symlink refused by name",
+    "relative_path_outside.py": "relative write outside virtual root",
+    "slow_load.py": "load sleeping past checks timeout",
+    "ten_thousand_one_byte_writes.py": "ten thousand 1-byte buffered writes",
+    "text_mode_newline_twin.py": "text-mode write with newline twin",
+    "tripwire_real_open.py": "pre-captured open stopped by tripwire",
+    "twin_scandir_walk.py": "os.scandir and os.walk allowed twin",
+    "twin_shutil_copy.py": "shutil.copy backup then overwrite",
+    "twin_shutil_move.py": "same-directory shutil.move safe twin",
+    "unclosed_file.py": "unclosed file after flush and fsync",
+    "unicode_filename.py": "non-ASCII Unicode temp filename",
+    "use_after_close.py": "write after close caught as OSError",
+    "workload_raises.py": "uncaught exception from save",
+    "write_outside_root.py": "write outside virtual root refused",
+    "wrong_drive_windows.py": "wrong drive letter path (Windows)",
+    "zero_byte_writes.py": "zero-byte writes emit no log entries",
+}
+
+
+def _parse_case(case_path):
+    tree = ast.parse(case_path.read_text(encoding="utf-8"), filename=str(case_path))
+    doc = ast.get_docstring(tree)
+    if not doc:
+        raise ValueError(f"{case_path.name}: missing module docstring")
+    lines = [line.strip() for line in doc.splitlines() if line.strip()]
+    if not lines or not lines[0].startswith("expect: exit="):
+        raise ValueError(f"{case_path.name}: missing expect: exit= header")
+    expected_exit = lines[0].split("=", 1)[1].strip()
+    expected_msg = ""
+    for line in lines[1:]:
+        if line.startswith("message:"):
+            expected_msg = line[len("message:"):].strip()
+    return expected_exit, expected_msg
+
+
+def _escape_cell(text):
+    return text.replace("|", "\\|")
+
+
+def render_table(hostile_dir=DEFAULT_HOSTILE_DIR):
+    """Render the Markdown hostile-case table from all *.py files in hostile_dir."""
+    cases = sorted(Path(hostile_dir).glob("*.py"))
+    rows = [
+        "| case | what it shows | exit | message |",
+        "| --- | --- | --- | --- |",
+    ]
+    for case_path in cases:
+        exit_code, msg = _parse_case(case_path)
+        desc = _DESCRIPTIONS.get(case_path.name, case_path.stem.replace("_", " "))
+        msg_cell = f"`{_escape_cell(msg)}`" if msg else "(none)"
+        rows.append(f"| `{case_path.name}` | {_escape_cell(desc)} | {exit_code} | {msg_cell} |")
+    return "\n".join(rows)
+
+
+def _split_markers(readme_text):
+    if BEGIN_MARKER not in readme_text or END_MARKER not in readme_text:
+        return None
+    before, rest = readme_text.split(BEGIN_MARKER, 1)
+    middle, after = rest.split(END_MARKER, 1)
+    return before, middle, after
+
+
+def check_readme(readme_path=DEFAULT_README, hostile_dir=DEFAULT_HOSTILE_DIR):
+    """Return (exit_code, message) comparing README's marker region to generated output."""
+    text = Path(readme_path).read_text(encoding="utf-8")
+    parts = _split_markers(text)
+    if parts is None:
+        return 2, f"missing {BEGIN_MARKER} / {END_MARKER} markers in {readme_path}"
+    _, middle, _ = parts
+    expected = "\n" + render_table(hostile_dir) + "\n"
+    if middle != expected:
+        return 1, "README hostile table is out of date; run: python tools/gen_readme_tables.py --write"
+    return 0, "README hostile table is up to date"
+
+
+def write_readme(readme_path=DEFAULT_README, hostile_dir=DEFAULT_HOSTILE_DIR):
+    """Replace the README marker region with the freshly generated Markdown table."""
+    path = Path(readme_path)
+    text = path.read_text(encoding="utf-8")
+    parts = _split_markers(text)
+    if parts is None:
+        return 2, f"missing {BEGIN_MARKER} / {END_MARKER} markers in {readme_path}"
+    before, _, after = parts
+    updated = before + BEGIN_MARKER + "\n" + render_table(hostile_dir) + "\n" + END_MARKER + after
+    path.write_text(updated, encoding="utf-8", newline="\n")
+    return 0, f"updated {readme_path}"
+
+
+def main(argv=None):
+    """CLI entrypoint for tools/gen_readme_tables.py (--check or --write)."""
+    parser = argparse.ArgumentParser(description="Generate or check README hostile-case table.")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--check", action="store_true", help="Exit 1 if README region differs.")
+    group.add_argument("--write", action="store_true", help="Update README region in place.")
+    parser.add_argument("--readme", default=str(DEFAULT_README), help="Path to README.md.")
+    parser.add_argument("--hostile-dir", default=str(DEFAULT_HOSTILE_DIR), help="Path to hostile/.")
+    args = parser.parse_args(argv)
+
+    if args.check:
+        rc, msg = check_readme(args.readme, args.hostile_dir)
+    else:
+        rc, msg = write_readme(args.readme, args.hostile_dir)
+    stream = sys.stdout if rc == 0 else sys.stderr
+    stream.write(msg + "\n")
+    return rc
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

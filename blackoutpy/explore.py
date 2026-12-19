@@ -9,6 +9,7 @@ from blackoutpy.errors import (
     get_recorded_errors,
     raise_if_swallowed,
 )
+from blackoutpy.limits import DEFAULT_CHECKS_TIMEOUT, DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
 from blackoutpy.model import ABSENT, OpLog, load_oplog, split_path
 from blackoutpy.session import RecordedRun, activate, run_recorded
 from blackoutpy.verdicts import VerdictRecord, combine, single
@@ -140,10 +141,12 @@ def explore_properties(
     seed=DEFAULT_SEED,
     max_states=DEFAULT_MAX_STATES,
     funcs=(),
+    timeout=DEFAULT_CHECKS_TIMEOUT,
 ):
     """Evaluate named check(root, acked) properties across recorded's operation log."""
     if model not in ("both", "strict", "relaxed"):
         raise UsageError(f"invalid model {model!r}; expected 'both', 'strict', or 'relaxed'")
+    checks_timeout = None if timeout is None else validate_timeout(timeout)
     log = load_oplog(recorded.oplog)
     observes = build_full_observes(log)
     cache = {}
@@ -154,22 +157,23 @@ def explore_properties(
 
     for prop_name, check_fn in properties.items():
         wrapped = _wrap_checker(prop_name, check_fn, observes, recorded.root, cache, messages, funcs=funcs)
-        if model == "both":
-            sv = check_property(
-                log, "strict", observes, wrapped, torn=torn, prune=False,
-                max_states=max_states, seed=seed,
-            )
-            rv = check_property(
-                log, "relaxed", observes, wrapped, torn=torn, prune=False,
-                max_states=max_states, seed=seed,
-            )
-            rec = combine(sv, rv)
-        else:
-            mv = check_property(
-                log, model, observes, wrapped, torn=torn, prune=False,
-                max_states=max_states, seed=seed,
-            )
-            rec = single(mv)
+        with time_limit(checks_timeout):
+            if model == "both":
+                sv = check_property(
+                    log, "strict", observes, wrapped, torn=torn, prune=False,
+                    max_states=max_states, seed=seed,
+                )
+                rv = check_property(
+                    log, "relaxed", observes, wrapped, torn=torn, prune=False,
+                    max_states=max_states, seed=seed,
+                )
+                rec = combine(sv, rv)
+            else:
+                mv = check_property(
+                    log, model, observes, wrapped, torn=torn, prune=False,
+                    max_states=max_states, seed=seed,
+                )
+                rec = single(mv)
         verdicts[prop_name] = rec
         sampled_info.extend(rec.sampled_crash_points)
         if rec.failing_verdict is not None:
@@ -203,14 +207,19 @@ def explore(
     torn=False,
     seed=DEFAULT_SEED,
     max_states=DEFAULT_MAX_STATES,
+    timeout=DEFAULT_WORKLOAD_TIMEOUT,
 ):
     """Record workload against setup and check one property named 'CHECK'."""
+    workload_timeout = None if timeout is None else validate_timeout(timeout)
+    checks_timeout = None if workload_timeout is None else workload_timeout * 4.0
     dirs = ()
     files = None
     if setup is not None:
         dirs = setup.get("dirs", ())
         files = setup.get("files")
-    recorded = run_recorded(workload, dirs=dirs, files=files, funcs=(workload, check))
+    recorded = run_recorded(
+        workload, dirs=dirs, files=files, funcs=(workload, check), timeout=workload_timeout
+    )
     return explore_properties(
         recorded,
         {"CHECK": check},
@@ -219,4 +228,5 @@ def explore(
         seed=seed,
         max_states=max_states,
         funcs=(workload, check),
+        timeout=checks_timeout,
     )

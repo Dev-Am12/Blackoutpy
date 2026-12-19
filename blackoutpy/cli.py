@@ -12,6 +12,7 @@ import sys
 
 from blackoutpy.enumerate import DEFAULT_SEED
 from blackoutpy.errors import BlackoutpyError, UsageError
+from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, validate_timeout
 from blackoutpy.saver import check_saver
 
 
@@ -202,6 +203,7 @@ def _cmd_check(args):
         save_fn, load_fn = _resolve_save_and_load(args.save, args.load)
         old_val = _load_json_value(args.old, args.old_file, "--old", "--old-file")
         new_val = _load_json_value(args.new, args.new_file, "--new", "--new-file")
+        timeout = validate_timeout(args.timeout, flag="--timeout")
         report = check_saver(
             save_fn,
             load_fn,
@@ -211,6 +213,7 @@ def _cmd_check(args):
             model=args.model,
             torn=args.torn,
             seed=args.seed,
+            timeout=timeout,
         )
     finally:
         for k in list(sys.modules):
@@ -331,6 +334,13 @@ def _build_parser():
     )
     p_check.add_argument("--torn", action="store_true", help="Enable torn 512-byte sector writes.")
     p_check.add_argument("--seed", type=int, default=DEFAULT_SEED, help="RNG seed for sampling.")
+    p_check.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_WORKLOAD_TIMEOUT,
+        metavar="SECONDS",
+        help="Wall-clock limit per workload run (checks get 4x; default: 30).",
+    )
     p_check.add_argument("--out", default=None, metavar="FILE", help="Also write the report to FILE.")
 
     sub.add_parser(

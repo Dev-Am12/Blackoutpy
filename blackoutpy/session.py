@@ -17,6 +17,7 @@ from blackoutpy.errors import (
     raise_if_swallowed,
 )
 from blackoutpy.fds import FakeFds
+from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
 from blackoutpy.vfs import Vfs
 
 
@@ -81,7 +82,7 @@ def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED, funcs=()
         patch.restore(saved)
 
 
-def _execute_once(workload, dirs, files, root, funcs=()):
+def _execute_once(workload, dirs, files, root, funcs=(), timeout=DEFAULT_WORKLOAD_TIMEOUT):
     vfs = Vfs(dirs=dirs, files=files)
     accepted = {}
     fds = FakeFds(vfs)
@@ -100,7 +101,8 @@ def _execute_once(workload, dirs, files, root, funcs=()):
     _CURRENT_VFS = vfs
     try:
         try:
-            workload(root)
+            with time_limit(timeout):
+                workload(root)
         except BaseException as exc:
             raise_if_swallowed(get_recorded_errors(), exc)
             if isinstance(exc, BlackoutpyError):
@@ -120,18 +122,21 @@ def _execute_once(workload, dirs, files, root, funcs=()):
     return vfs, accepted
 
 
-def run_recorded(workload, *, dirs=(), files=None, root=VIRTUAL_ROOT, funcs=()):
+def run_recorded(
+    workload, *, dirs=(), files=None, root=VIRTUAL_ROOT, funcs=(), timeout=DEFAULT_WORKLOAD_TIMEOUT
+):
     """Run workload twice on fresh Vfs instances, checking sanity and determinism."""
+    resolved_timeout = None if timeout is None else validate_timeout(timeout)
     if os.path.exists(root):
         raise BlackoutpyError(
             f"virtual root {root!r} already exists on the real disk; choose a nonexistent path"
         )
-    vfs1, accepted1 = _execute_once(workload, dirs, files, root, funcs=funcs)
+    vfs1, accepted1 = _execute_once(workload, dirs, files, root, funcs=funcs, timeout=resolved_timeout)
     log1 = vfs1.oplog()
     if not any(call["call"] not in _NON_MUTATING_CALLS for call in log1["calls"]):
         raise WorkloadError("the workload made no file change under the virtual root")
 
-    vfs2, _ = _execute_once(workload, dirs, files, root, funcs=funcs)
+    vfs2, _ = _execute_once(workload, dirs, files, root, funcs=funcs, timeout=resolved_timeout)
     log2 = vfs2.oplog()
     if json.dumps(log1, sort_keys=True) != json.dumps(log2, sort_keys=True):
         raise NondeterminismError(

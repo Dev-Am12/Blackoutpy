@@ -48,7 +48,7 @@ File form (works identically on every shell once `old.json` and `new.json` exist
 python -m blackoutpy check examples/gallery.py:s1_save load --old-file old.json --new-file new.json
 ```
 
-Add `--model strict`, `--model relaxed`, `--torn`, `--order value,path`, `--seed N`, or `--out FILE` as needed.
+Add `--model strict|relaxed`, `--torn`, `--order value,path`, `--seed N`, `--timeout SECONDS`, or `--out FILE`.
 
 Exit codes:
 
@@ -117,6 +117,10 @@ Verdicts:
   `os.fsync`, or `os.sync`, so a real descriptor opened before a session started is not guarded.
 - Resource caps: single file size is capped at 64 MiB, total written payload per run at 16 MiB, and recorded calls
   per run at 100,000; exceeding a cap raises `UnsupportedCallError`.
+- Wall-clock limits: an internal watchdog thread stops each workload run after 30 seconds and each property's checks
+  after 120 seconds (adjustable via `--timeout SECONDS`; checks get four times that) using
+  `PyThreadState_SetAsyncExc` with `TimeLimitError` (exit 2). Code blocked inside a single C call cannot be
+  interrupted until it returns to Python bytecode.
 - Observation calls: `os.path.exists`, `os.path.isfile`, `os.path.isdir`, `os.path.lexists`, `os.path.islink`,
   `os.path.getsize`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`, `os.scandir`, `os.walk`, `os.access`, and
   `os.makedirs` are modelled against the volatile virtual disk; `os.fwalk`, `os.chown`, `os.fchown`, `os.lchown`,
@@ -141,6 +145,57 @@ Verdicts:
   `os.fsync`, `os.fdatasync`, `os.replace`, `os.rename`, `os.unlink`, `os.remove`, `os.mkdir`, `os.rmdir`,
   `os.makedirs`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`, `os.access`, and
   `os.path.{exists,lexists,isfile,isdir,islink,getsize}`).
+
+## Edge cases tested
+
+Generated from `hostile/` by `python tools/gen_readme_tables.py --write` (`--check` fails if stale):
+
+<!-- BEGIN hostile-table -->
+| case | what it shows | exit | message |
+| --- | --- | --- | --- |
+| `accepted_chmod_utime.py` | chmod and utime run as counted no-ops | 0 | `accepted:` |
+| `accepted_plain_twin.py` | plain safe save twin without chmod/utime | 0 | `ATOMICITY   SAFE` |
+| `ack_after_last_op.py` | ack after final directory fsync | 0 | `ATOMICITY   SAFE` |
+| `ack_twice_same_token.py` | ack called twice with same token | 0 | `ATOMICITY   SAFE` |
+| `alias_import_save.py` | from os import fsync, replace | 0 | `ATOMICITY   SAFE` |
+| `attr_import_save.py` | attribute-style os.fsync/os.replace twin | 0 | `ATOMICITY   SAFE` |
+| `dotdot_escape.py` | .. escape past virtual root | 2 | `outside the virtual root` |
+| `double_close.py` | double close caught as OSError | 0 | `ATOMICITY   SAFE` |
+| `endless_loop_load.py` | endless loop in load stopped by watchdog | 2 | `ran longer than` |
+| `endless_loop_save.py` | endless loop in save stopped by watchdog | 2 | `ran longer than` |
+| `long_filename.py` | 180-character filename in safe save | 0 | `ATOMICITY   SAFE` |
+| `mod_asyncio.py` | asyncio.run refused by name | 2 | `asyncio.run` |
+| `mod_mmap.py` | mmap.mmap refused by name | 2 | `mmap.mmap` |
+| `mod_sqlite3.py` | sqlite3.connect refused by name | 2 | `sqlite3.connect` |
+| `mod_subprocess.py` | subprocess.Popen refused via run | 2 | `subprocess.Popen` |
+| `mod_sync_twin.py` | synchronous single-thread safe save twin | 0 | `ATOMICITY   SAFE` |
+| `mod_threading.py` | threading.Thread.start refused by name | 2 | `threading.Thread.start` |
+| `no_file_ops.py` | workload making no file change | 2 | `made no file change` |
+| `os_error_exclusive_exists.py` | mode x on existing file caught | 0 | `ATOMICITY   SAFE` |
+| `os_error_missing_file.py` | missing file open caught | 0 | `ATOMICITY   SAFE` |
+| `os_error_open_dir.py` | open directory for write caught | 0 | `ATOMICITY   SAFE` |
+| `read_outside_root_allowed.py` | read-only access outside root allowed | 0 | `ATOMICITY   SAFE` |
+| `refused_copytree.py` | shutil.copytree refused by name | 2 | `shutil.copytree` |
+| `refused_hardlink.py` | os.link refused by name | 2 | `os.link` |
+| `refused_os_sync.py` | os.sync refused by name (POSIX) | 2 | `os.sync` |
+| `refused_rmtree.py` | shutil.rmtree refused by name | 2 | `shutil.rmtree` |
+| `refused_symlink.py` | os.symlink refused by name | 2 | `os.symlink` |
+| `relative_path_outside.py` | relative write outside virtual root | 2 | `outside the virtual root` |
+| `slow_load.py` | load sleeping past checks timeout | 2 | `ran longer than` |
+| `ten_thousand_one_byte_writes.py` | ten thousand 1-byte buffered writes | 0 | `ATOMICITY   SAFE` |
+| `text_mode_newline_twin.py` | text-mode write with newline twin | 0 | `ATOMICITY   SAFE` |
+| `tripwire_real_open.py` | pre-captured open stopped by tripwire | 2 | `a real file operation escaped the simulation` |
+| `twin_scandir_walk.py` | os.scandir and os.walk allowed twin | 0 | `ATOMICITY   SAFE` |
+| `twin_shutil_copy.py` | shutil.copy backup then overwrite | 1 | `ATOMICITY   UNSAFE` |
+| `twin_shutil_move.py` | same-directory shutil.move safe twin | 0 | `ATOMICITY   SAFE` |
+| `unclosed_file.py` | unclosed file after flush and fsync | 0 | `ATOMICITY   SAFE` |
+| `unicode_filename.py` | non-ASCII Unicode temp filename | 0 | `ATOMICITY   SAFE` |
+| `use_after_close.py` | write after close caught as OSError | 0 | `ATOMICITY   SAFE` |
+| `workload_raises.py` | uncaught exception from save | 2 | `RuntimeError: hostile boom` |
+| `write_outside_root.py` | write outside virtual root refused | 2 | `outside the virtual root` |
+| `wrong_drive_windows.py` | wrong drive letter path (Windows) | 2 | `outside the virtual root` |
+| `zero_byte_writes.py` | zero-byte writes emit no log entries | 0 | `ATOMICITY   SAFE` |
+<!-- END hostile-table -->
 
 ## Decisions
 

@@ -12,6 +12,7 @@ from blackoutpy.errors import (
     raise_if_swallowed,
 )
 from blackoutpy.explore import explore_properties
+from blackoutpy.limits import DEFAULT_CHECKS_TIMEOUT, DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
 from blackoutpy.report import build_saver_report, shorten
 from blackoutpy.session import ack, activate, run_recorded
 
@@ -90,12 +91,13 @@ def _snapshot_vfs(vfs, dpath=""):
     return dirs, files
 
 
-def _sanity_load(vfs, root, load, expected, label, funcs=()):
+def _sanity_load(vfs, root, load, expected, label, funcs=(), timeout=DEFAULT_CHECKS_TIMEOUT):
     path = os.path.join(root, "data", "state.json")
     try:
         with activate(vfs, root=root, funcs=(load, *funcs)):
             try:
-                value = load(path)
+                with time_limit(timeout):
+                    value = load(path)
             except BaseException as exc:
                 raise_if_swallowed(get_recorded_errors(), exc)
                 raise
@@ -158,20 +160,26 @@ def check_saver(
     torn=False,
     seed=DEFAULT_SEED,
     max_states=DEFAULT_MAX_STATES,
+    timeout=DEFAULT_WORKLOAD_TIMEOUT,
 ):
     """Check atomicity and durability of save/load across power cuts and return a Report."""
+    workload_timeout = None if timeout is None else validate_timeout(timeout)
+    checks_timeout = None if workload_timeout is None else workload_timeout * 4.0
     resolved_order, order_source, params_text = _detect_order(save, order)
 
     def _run_old(root):
         _call_save(save, os.path.join(root, "data", "state.json"), old, resolved_order)
 
     try:
-        old_run = run_recorded(_run_old, dirs=["data"], funcs=(save, load))
+        old_run = run_recorded(_run_old, dirs=["data"], funcs=(save, load), timeout=workload_timeout)
     except WorkloadError as exc:
         if order_source == "default" and isinstance(exc.__cause__, TypeError):
             raise UsageError(f"{exc}; {_DISAGREE_TAIL}") from exc.__cause__
         raise
-    _sanity_load(old_run.vfs, old_run.root, load, old, "save(old)", funcs=(save, load))
+    _sanity_load(
+        old_run.vfs, old_run.root, load, old, "save(old)",
+        funcs=(save, load), timeout=checks_timeout,
+    )
     base_dirs, base_files = _snapshot_vfs(old_run.vfs)
     if "data" not in base_dirs:
         base_dirs.insert(0, "data")
@@ -180,8 +188,13 @@ def check_saver(
         _call_save(save, os.path.join(root, "data", "state.json"), new, resolved_order)
         ack("new")
 
-    main_run = run_recorded(_run_main, dirs=base_dirs, files=base_files, funcs=(save, load))
-    _sanity_load(main_run.vfs, main_run.root, load, new, "save(new)", funcs=(save, load))
+    main_run = run_recorded(
+        _run_main, dirs=base_dirs, files=base_files, funcs=(save, load), timeout=workload_timeout
+    )
+    _sanity_load(
+        main_run.vfs, main_run.root, load, new, "save(new)",
+        funcs=(save, load), timeout=checks_timeout,
+    )
 
     properties = {
         "ATOMICITY": _make_atomicity_check(load, old, new),
@@ -195,6 +208,7 @@ def check_saver(
         seed=seed,
         max_states=max_states,
         funcs=(save, load),
+        timeout=checks_timeout,
     )
     save_name = getattr(save, "__name__", repr(save))
     loader_name = getattr(load, "__name__", repr(load))
