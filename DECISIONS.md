@@ -461,3 +461,13 @@ Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks wh
   - Using `signal.SIGALRM`: rejected because it is unavailable on Windows.
   - Hand-maintaining the hostile table in `README.md`: rejected because it drifts silently from `hostile/`.
 - **Consequences:** Pure-Python loops in `save()` and `load()` (including swallowed ones) terminate with exit code `2` and a message naming `--timeout`; single blocking C calls cannot be interrupted until they return to Python bytecode. `README.md`'s hostile table stays synchronized via `tests/test_readme_tables.py`, and `evidence/README.md` matches the repository contents.
+
+## D-50: Built-in check factories and explore() accepting a dict of named checks
+
+- **Decision:** Add `blackoutpy/checks.py` exporting `old_or_new`, `valid_json`, `is_prefix_of`, `records_acked`, and `no_zero_filled_tail`, each returning a `check(root, acked)` callable following D32 semantics, and re-export them from `blackoutpy/__init__.py` below the version guard. Extend `explore()` so `check` may be either a single callable (property name `"CHECK"`, unchanged) or a `dict` mapping property names to `check(root, acked)` callables, returning one verdict per name in `ExploreResult` just like `explore_properties()`.
+- **Context:** Real-code verification of log savers (`S6`, `S7`, `S8`) and ordinary user invariants benefits from checking both atomicity and durability in one `explore()` call using reusable factories, without duplicating the recording step.
+- **Alternatives rejected:**
+  - Requiring callers to drop down to `run_recorded()` + `explore_properties()` for multiple properties: rejected because `explore()` is the public front door and a dict argument keeps it concise while staying backwards-compatible.
+  - Adding a separate `explore_many()` function: rejected as redundant surface area.
+  - Having `is_prefix_of` implicitly check durability: rejected because atomicity (prefix validity) and durability (acknowledged records present) are distinct properties in `docs/MODEL.md` section 8.
+- **Consequences:** Single-check calls to `explore()` behave identically, multi-property checks run in one pass with one `ExploreResult`, and `tests/test_golden_savers.py` verifies `S2`, `S6`, `S7`, and `S8` directly against `tests/golden_verdicts.json` through the public API.

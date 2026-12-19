@@ -209,7 +209,7 @@ def explore(
     max_states=DEFAULT_MAX_STATES,
     timeout=DEFAULT_WORKLOAD_TIMEOUT,
 ):
-    """Record workload against setup and check one property named 'CHECK'."""
+    """Record workload against setup and check one callable ('CHECK') or a dict of named checks."""
     workload_timeout = None if timeout is None else validate_timeout(timeout)
     checks_timeout = None if workload_timeout is None else workload_timeout * 4.0
     dirs = ()
@@ -217,16 +217,22 @@ def explore(
     if setup is not None:
         dirs = setup.get("dirs", ())
         files = setup.get("files")
+    if isinstance(check, dict):
+        properties = dict(check)
+        check_funcs = tuple(properties.values())
+    else:
+        properties = {"CHECK": check}
+        check_funcs = (check,)
     recorded = run_recorded(
-        workload, dirs=dirs, files=files, funcs=(workload, check), timeout=workload_timeout
+        workload, dirs=dirs, files=files, funcs=(workload, *check_funcs), timeout=workload_timeout
     )
     return explore_properties(
         recorded,
-        {"CHECK": check},
+        properties,
         model=model,
         torn=torn,
         seed=seed,
         max_states=max_states,
-        funcs=(workload, check),
+        funcs=(workload, *check_funcs),
         timeout=checks_timeout,
     )
