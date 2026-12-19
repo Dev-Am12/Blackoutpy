@@ -23,3 +23,7 @@ if _version_error is not None:
     raise SystemExit(2)
 
 __version__ = "0.1.0"
+
+from blackoutpy.session import ack, run_recorded  # noqa: E402
+
+__all__ = ["__version__", "ack", "run_recorded"]

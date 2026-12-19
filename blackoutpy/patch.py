@@ -1,0 +1,316 @@
+"""Single-threaded os/open interception over the virtual filesystem.
+
+The simulator allows directory descriptors (`os.open` of a directory with `O_RDONLY`)
+on every platform, even though real Windows does not. Interception is single-threaded
+and installs no locks.
+"""
+
+import builtins
+import io
+import ntpath
+import os
+
+from blackoutpy.errors import BlackoutpyError, UnsupportedCallError
+from blackoutpy.rawio import open_virtual
+
+
+DEFAULT_ROOT = r"Z:\__blackoutpy__\root" if os.name == "nt" else "/__blackoutpy__/root"
+
+_REFUSED_SPEC = (
+    ("os.truncate", "open the file and call f.truncate(size)"),
+    ("os.ftruncate", "call f.truncate(size) on an open file object"),
+    ("os.link", "hard links are not modelled; copy or use os.replace"),
+    ("os.symlink", "symlinks are not modelled; use a regular file path"),
+    ("os.sendfile", "read and write in chunks through open()"),
+    ("os.copy_file_range", "read and write in chunks through open()"),
+    ("os.sync", "call os.fsync(fd) on each file and directory descriptor"),
+)
+
+_MODULES = {"builtins": builtins, "io": io, "os": os}
+
+
+def _exists_attr(dotted):
+    mod_name, attr = dotted.split(".")
+    return hasattr(_MODULES[mod_name], attr)
+
+
+REFUSED = {name: alt for name, alt in _REFUSED_SPEC if _exists_attr(name)}
+
+_MODELED_NAMES = (
+    "builtins.open",
+    "io.open",
+    "os.open",
+    "os.close",
+    "os.read",
+    "os.write",
+    "os.lseek",
+    "os.fsync",
+    *(("os.fdatasync",) if hasattr(os, "fdatasync") else ()),
+    "os.replace",
+    "os.rename",
+    "os.unlink",
+    "os.remove",
+    "os.mkdir",
+    "os.rmdir",
+)
+
+PATCHED_NAMES = _MODELED_NAMES + tuple(REFUSED.keys())
+
+_ACTIVE = False
+
+
+def map_path(path, root=DEFAULT_ROOT, *, path_mod=None, cwd=None):
+    """Map path inside root to its M3.1 relative form ('' for root), or None if outside."""
+    raw = os.fspath(path)
+    if isinstance(raw, (bytes, bytearray)):
+        raise UnsupportedCallError(
+            f"bytes path {raw!r} is not supported inside a checked save: pass a str path instead"
+        )
+    if not isinstance(raw, str):
+        raise TypeError(f"path must be str or PathLike[str], got {type(raw).__name__}")
+
+    mod = os.path if path_mod is None else path_mod
+    is_win = mod is ntpath or getattr(mod, "sep", "/") == "\\"
+    if not mod.isabs(raw):
+        base = os.getcwd() if cwd is None else cwd
+        raw = mod.join(base, raw)
+
+    if is_win:
+        norm_path = mod.normpath(raw.replace("/", "\\"))
+        norm_root = mod.normpath(root.replace("/", "\\")).rstrip("\\")
+        if len(norm_root) == 2 and norm_root[1] == ":":
+            norm_root += "\\"
+        p_low = norm_path.lower()
+        r_low = norm_root.lower()
+        if p_low == r_low:
+            return ""
+        prefix = r_low if r_low.endswith("\\") else r_low + "\\"
+        if p_low.startswith(prefix):
+            return norm_path[len(prefix):].replace("\\", "/")
+        return None
+
+    norm_path = mod.normpath(raw)
+    norm_root = mod.normpath(root).rstrip("/") or "/"
+    if norm_path == norm_root:
+        return ""
+    prefix = norm_root if norm_root == "/" else norm_root + "/"
+    if norm_path.startswith(prefix):
+        return norm_path[len(prefix):]
+    return None
+
+
+def _reject_outside(path, root):
+    raise UnsupportedCallError(
+        f"write access outside the virtual root is not allowed: {path!r} "
+        f"(save under {root!r} instead)"
+    )
+
+
+def _reject_dir_fd(call_name, arg_name):
+    raise UnsupportedCallError(
+        f"`{call_name}` argument {arg_name} is not supported inside a checked save: "
+        "pass a full path under the virtual root instead"
+    )
+
+
+def _reraise_with_path(exc, caller_path):
+    raise OSError(exc.errno, exc.strerror, caller_path) from None
+
+
+def _make_refused(name, alternative):
+    def refused(*_args, **_kwargs):
+        raise UnsupportedCallError(
+            f"`{name}` is not supported inside a checked save (not modelled yet): {alternative}"
+        )
+
+    refused.__name__ = name.split(".")[-1]
+    return refused
+
+
+def _build_replacements(vfs, fds, root, orig):
+    def _open_impl(
+        file,
+        mode="r",
+        buffering=-1,
+        encoding=None,
+        errors=None,
+        newline=None,
+        closefd=True,
+        opener=None,
+    ):
+        if isinstance(file, int) and not isinstance(file, bool):
+            if fds.is_fake(file):
+                return open_virtual(
+                    fds, file, mode, buffering, encoding, errors, newline, closefd, opener
+                )
+            return orig["builtins.open"](
+                file, mode, buffering, encoding, errors, newline, closefd, opener
+            )
+        rel = map_path(file, root)
+        if rel is not None:
+            return open_virtual(
+                fds,
+                file,
+                mode=mode,
+                buffering=buffering,
+                encoding=encoding,
+                errors=errors,
+                newline=newline,
+                closefd=closefd,
+                opener=opener,
+                resolve=lambda p: map_path(p, root),
+            )
+        if mode in ("r", "rb", "rt") and opener is None:
+            return orig["builtins.open"](
+                file, mode, buffering, encoding, errors, newline, closefd, opener
+            )
+        _reject_outside(file, root)
+
+    def _io_open_impl(
+        file,
+        mode="r",
+        buffering=-1,
+        encoding=None,
+        errors=None,
+        newline=None,
+        closefd=True,
+        opener=None,
+    ):
+        if isinstance(file, int) and not isinstance(file, bool):
+            if fds.is_fake(file):
+                return open_virtual(
+                    fds, file, mode, buffering, encoding, errors, newline, closefd, opener
+                )
+            return orig["io.open"](
+                file, mode, buffering, encoding, errors, newline, closefd, opener
+            )
+        return _open_impl(file, mode, buffering, encoding, errors, newline, closefd, opener)
+
+    def _os_open(path, flags, mode=0o777, *, dir_fd=None):
+        if dir_fd is not None:
+            _reject_dir_fd("os.open", "dir_fd")
+        rel = map_path(path, root)
+        if rel is not None:
+            try:
+                return fds.open_path(rel, flags)
+            except OSError as exc:
+                _reraise_with_path(exc, os.fspath(path))
+        disallowed = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC
+        if flags & disallowed:
+            _reject_outside(path, root)
+        return orig["os.open"](path, flags, mode)
+
+    def _os_close(fd):
+        return fds.close(fd) if fds.is_fake(fd) else orig["os.close"](fd)
+
+    def _os_read(fd, n):
+        return fds.read(fd, n) if fds.is_fake(fd) else orig["os.read"](fd, n)
+
+    def _os_write(fd, data):
+        return fds.write(fd, data) if fds.is_fake(fd) else orig["os.write"](fd, data)
+
+    def _os_lseek(fd, pos, whence):
+        return fds.lseek(fd, pos, whence) if fds.is_fake(fd) else orig["os.lseek"](fd, pos, whence)
+
+    def _os_fsync(fd):
+        return fds.fsync(fd) if fds.is_fake(fd) else orig["os.fsync"](fd)
+
+    def _os_fdatasync(fd):
+        return fds.fdatasync(fd) if fds.is_fake(fd) else orig["os.fdatasync"](fd)
+
+    def _make_rename(call_name):
+        def _rename(src, dst, *, src_dir_fd=None, dst_dir_fd=None):
+            if src_dir_fd is not None:
+                _reject_dir_fd(call_name, "src_dir_fd")
+            if dst_dir_fd is not None:
+                _reject_dir_fd(call_name, "dst_dir_fd")
+            rel_src = map_path(src, root)
+            rel_dst = map_path(dst, root)
+            if rel_src is None:
+                _reject_outside(src, root)
+            if rel_dst is None:
+                _reject_outside(dst, root)
+            try:
+                vfs.rename(rel_src, rel_dst)
+            except OSError as exc:
+                caller = os.fspath(src) if exc.filename == rel_src else os.fspath(dst)
+                _reraise_with_path(exc, caller)
+
+        return _rename
+
+    def _make_single_path(call_name, method_name):
+        def _fn(path, *, dir_fd=None):
+            if dir_fd is not None:
+                _reject_dir_fd(call_name, "dir_fd")
+            rel = map_path(path, root)
+            if rel is None:
+                _reject_outside(path, root)
+            try:
+                getattr(vfs, method_name)(rel)
+            except OSError as exc:
+                _reraise_with_path(exc, os.fspath(path))
+
+        return _fn
+
+    def _os_mkdir(path, mode=0o777, *, dir_fd=None):
+        if dir_fd is not None:
+            _reject_dir_fd("os.mkdir", "dir_fd")
+        rel = map_path(path, root)
+        if rel is None:
+            _reject_outside(path, root)
+        try:
+            vfs.mkdir(rel)
+        except OSError as exc:
+            _reraise_with_path(exc, os.fspath(path))
+
+    replacements = {
+        "builtins.open": _open_impl,
+        "io.open": _io_open_impl,
+        "os.open": _os_open,
+        "os.close": _os_close,
+        "os.read": _os_read,
+        "os.write": _os_write,
+        "os.lseek": _os_lseek,
+        "os.fsync": _os_fsync,
+        "os.replace": _make_rename("os.replace"),
+        "os.rename": _make_rename("os.rename"),
+        "os.unlink": _make_single_path("os.unlink", "unlink"),
+        "os.remove": _make_single_path("os.remove", "unlink"),
+        "os.mkdir": _os_mkdir,
+        "os.rmdir": _make_single_path("os.rmdir", "rmdir"),
+    }
+    if "os.fdatasync" in orig:
+        replacements["os.fdatasync"] = _os_fdatasync
+    for name, alt in REFUSED.items():
+        replacements[name] = _make_refused(name, alt)
+    return replacements
+
+
+def install(vfs, fds, root=DEFAULT_ROOT):
+    """Install interception replacements and return saved original callables."""
+    global _ACTIVE
+    if _ACTIVE:
+        raise BlackoutpyError(
+            "Blackoutpy interception is already active; nested activation is not allowed"
+        )
+    saved = {}
+    for name in PATCHED_NAMES:
+        mod_name, attr = name.split(".")
+        saved[name] = getattr(_MODULES[mod_name], attr)
+    replacements = _build_replacements(vfs, fds, root, saved)
+    for name, func in replacements.items():
+        mod_name, attr = name.split(".")
+        setattr(_MODULES[mod_name], attr, func)
+    _ACTIVE = True
+    return saved
+
+
+def restore(saved):
+    """Restore every saved original callable by identity and mark interception inactive."""
+    global _ACTIVE
+    try:
+        for name, func in saved.items():
+            mod_name, attr = name.split(".")
+            setattr(_MODULES[mod_name], attr, func)
+    finally:
+        _ACTIVE = False

@@ -148,3 +148,38 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Silently ignoring unknown or sync flags: rejected because it violates the default-deny invariant and could misreport crash safety.
   - Failing on platform-specific harmless flags like `O_BINARY` or `O_CLOEXEC`: rejected because CPython's `io.FileIO` passes them automatically on Windows and POSIX.
 - **Consequences:** Supported opens match CPython's exact flag bitmasks per platform, and unmodelled flags fail loudly with their name.
+
+## D-16: Use a nonexistent virtual root checked before patching
+
+- **Decision:** Use `/__blackoutpy__/root` on POSIX and `Z:\__blackoutpy__\root` on Windows as `VIRTUAL_ROOT`, and verify with the real `os.path.exists` before patching that it does not exist on disk (raising `BlackoutpyError` if it does).
+- **Context:** If a workload bypasses interception with a pre-captured reference to the real `open`, writes must fail loudly rather than silently creating files on the host filesystem.
+- **Alternatives rejected:**
+  - Using a temporary directory on the real disk: rejected because a bypassed write would succeed silently and mutate the host filesystem.
+  - Skipping the startup existence check: rejected because a pre-existing directory at the virtual root path would defeat the fail-loud safeguard.
+- **Consequences:** Bypassed calls fail immediately with `OSError` wrapped in `WorkloadError`, and the real disk remains untouched.
+
+## D-17: Case-sensitive POSIX-style model paths with Windows-aware root prefix matching
+
+- **Decision:** Keep model paths case-sensitive and slash-separated on every platform. Only the virtual root prefix is compared case-insensitively on Windows; the remainder keeps its original case, both `\` and `/` separate on Windows, and `.` / `..` are normalised before the prefix check so escaping paths fall outside the root.
+- **Context:** Crash verdicts and recorded operation logs must match across Windows, macOS, and Linux, while still accepting normal Windows paths constructed with mixed separators or differently-cased drive letters.
+- **Alternatives rejected:**
+  - Lowercasing entire mapped paths on Windows: rejected because it breaks cross-platform log equality and diverges from POSIX case sensitivity.
+  - Naive string prefix checks without `normpath`: rejected because `..` escapes or sibling prefixes (such as `root2`) would be misclassified as inside the root.
+- **Consequences:** `map_path` is a pure function accepting `path_mod`, allowing Windows path rules to be unit-tested on POSIX CI runners.
+
+## D-18: Record only successful calls and refuse unmodelled calls loudly
+
+- **Decision:** Only successfully completed calls are recorded in `Vfs`, and unmodelled or disallowed calls (the `REFUSED` table, bytes paths, `dir_fd`, writes outside the root, openers returning real descriptors) fail loudly with `UnsupportedCallError` naming the call and suggesting an alternative.
+- **Context:** Silently approximating an unsupported call risks hiding real crash-consistency bugs and violates the default-deny invariant.
+- **Alternatives rejected:**
+  - Passing unsupported calls through to the real OS: rejected because it would mutate the host disk or break the model.
+  - Silently ignoring unsupported calls as no-ops: rejected because it can produce false `SAFE` verdicts.
+- **Consequences:** Errors name the offending call and nearest supported alternative; step 3.2 will expand the refusal table into the full default-deny set.
+
+## D-19: Allow directory descriptors on every platform, including Windows
+
+- **Decision:** Permit `os.open(dirpath, os.O_RDONLY)` and `os.fsync(fd)` / `os.fdatasync(fd)` on simulated directory descriptors on every platform, including Windows where real `os.open` cannot open a directory.
+- **Context:** The model (docs/MODEL.md section 9) is POSIX-style on every platform, and standard crash-safe saver code (like S5) uses the POSIX directory-`fsync` idiom.
+- **Alternatives rejected:**
+  - Raising `PermissionError` or `UnsupportedCallError` on Windows for directory `os.open`: rejected because it would prevent checking POSIX-style savers like S5 on Windows machines and Windows CI.
+- **Consequences:** S5 records `fsyncdir` identically on Windows, macOS, and Linux. `blackoutpy/patch.py`'s module docstring discloses that directory descriptors are modelled on Windows even though the real OS does not support them.

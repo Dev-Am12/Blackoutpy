@@ -4,10 +4,11 @@ import copy
 import errno
 import os
 
+from blackoutpy.errors import UnsupportedCallError
 from blackoutpy.model import OpLogError, is_nonneg_int, split_path, validate_path
 
 
-class VfsUnsupportedError(Exception):
+class VfsUnsupportedError(UnsupportedCallError):
     """Raised for operations outside the persistence model (for example directory rename)."""
 
 
