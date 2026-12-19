@@ -12,6 +12,7 @@ import sys
 
 from blackoutpy.enumerate import DEFAULT_SEED
 from blackoutpy.errors import BlackoutpyError, UsageError
+from blackoutpy.explore import explore
 from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, validate_timeout
 from blackoutpy.saver import check_saver
 
@@ -259,6 +260,37 @@ def _cmd_demo(gallery_path):
     return 0
 
 
+def _combine_corpus_verdict(strict_v, relaxed_v):
+    if strict_v == "UNSAFE":
+        return "UNSAFE"
+    if relaxed_v == "UNSAFE":
+        return "DEPENDS ON FILESYSTEM"
+    return "SAFE"
+
+
+def _evaluate_corpus_saver(run_one):
+    actual = {"atomicity": {}, "durability": {}}
+    for torn, suffix in ((False, ""), (True, "_torn")):
+        res_s = run_one("strict", torn)
+        res_r = run_one("relaxed", torn)
+        for prop_key, prop_name in (("atomicity", "ATOMICITY"), ("durability", "DURABILITY")):
+            sv = res_s.verdicts[prop_name].status
+            rv = res_r.verdicts[prop_name].status
+            actual[prop_key][f"strict{suffix}"] = sv
+            actual[prop_key][f"relaxed{suffix}"] = rv
+            actual[prop_key][f"verdict{suffix}"] = _combine_corpus_verdict(sv, rv)
+    return actual
+
+
+def _diff_golden_columns(actual, expected):
+    mismatches = []
+    for prop_key in ("atomicity", "durability"):
+        for col in ("strict", "relaxed", "strict_torn", "relaxed_torn", "verdict", "verdict_torn"):
+            if actual[prop_key][col] != expected[prop_key][col]:
+                mismatches.append(f"{prop_key}.{col}")
+    return mismatches
+
+
 def _cmd_corpus(gallery_path, golden_path):
     golden_file = Path(golden_path)
     if not golden_file.is_file():
@@ -268,22 +300,31 @@ def _cmd_corpus(gallery_path, golden_path):
     by_id = {entry["id"]: entry for entry in golden["savers"]}
 
     matches = 0
-    ids = ("S1", "S2", "S3", "S4", "S5")
+    ids = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8")
     for sid in ids:
-        _, save_fn = gallery.GALLERY[sid]
-        report = check_saver(save_fn, gallery.load, DEMO_OLD, DEMO_NEW)
-        a_got = report.verdicts["ATOMICITY"].text
-        d_got = report.verdicts["DURABILITY"].text
-        expected = by_id[sid]["expected"]
-        a_exp = expected["atomicity"]["verdict"]
-        d_exp = expected["durability"]["verdict"]
-        ok = (a_got == a_exp) and (d_got == d_exp)
-        if ok:
+        if sid in gallery.GALLERY:
+            title, save_fn = gallery.GALLERY[sid]
+            actual = _evaluate_corpus_saver(
+                lambda model, torn, _fn=save_fn: check_saver(
+                    _fn, gallery.load, DEMO_OLD, DEMO_NEW, model=model, torn=torn
+                )
+            )
+        else:
+            spec = gallery.LOG_GALLERY[sid]
+            title = spec["title"]
+            actual = _evaluate_corpus_saver(
+                lambda model, torn, _sp=spec: explore(
+                    _sp["save"], _sp["checks"], setup=_sp["setup"], model=model, torn=torn
+                )
+            )
+        mismatches = _diff_golden_columns(actual, by_id[sid]["expected"])
+        if not mismatches:
             matches += 1
-        status = "ok" if ok else "MISMATCH"
-        sys.stdout.write(f"{sid}  {a_got} / {d_got}  expected {a_exp} / {d_exp}  {status}\n")
+            sys.stdout.write(f"{sid}  {title}  match\n")
+        else:
+            sys.stdout.write(f"{sid}  {title}  MISMATCH {', '.join(mismatches)}\n")
 
-    sys.stdout.write(f"corpus: {matches} of {len(ids)} match\n")
+    sys.stdout.write(f"corpus: {matches} of {len(ids)} match the golden verdicts\n")
     return 0 if matches == len(ids) else 1
 
 

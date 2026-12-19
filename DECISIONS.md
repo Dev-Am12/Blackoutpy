@@ -471,3 +471,13 @@ Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks wh
   - Adding a separate `explore_many()` function: rejected as redundant surface area.
   - Having `is_prefix_of` implicitly check durability: rejected because atomicity (prefix validity) and durability (acknowledged records present) are distinct properties in `docs/MODEL.md` section 8.
 - **Consequences:** Single-check calls to `explore()` behave identically, multi-property checks run in one pass with one `ExploreResult`, and `tests/test_golden_savers.py` verifies `S2`, `S6`, `S7`, and `S8` directly against `tests/golden_verdicts.json` through the public API.
+
+## D-51: Keep demo at S1–S5, extend corpus to S1–S8 with torn columns, and add multi-sector torn hint
+
+- **Decision:** Keep `python -m blackoutpy demo` unchanged at `S1` to `S5` (preserving the README output snippet). Add `S6`, `S7`, and `S8` (with their setups, framing helpers, readers, and built-in checks) to `examples/gallery.py` in a separate `LOG_GALLERY` dict while leaving `GALLERY` (`S1` to `S5`) untouched. Extend `python -m blackoutpy corpus` to evaluate all eight savers (`S1` to `S8`) under `strict` and `relaxed` with torn both off and on, printing `match` or `MISMATCH <columns>` per saver and ending with `corpus: 8 of 8 match the golden verdicts`. Keep torn writes off by default for `check`, and emit a single `note:` line after `settings:` (or `accepted:` when present) in `build_saver_report` whenever torn is off and the largest single write spans two or more 512-byte sectors (computed from its offset and length).
+- **Context:** Judges should see torn writes verified in `corpus` without altering the concise `demo` table or penalizing small JSON settings savers that cannot tear at 512-byte granularity.
+- **Alternatives rejected:**
+  - Expanding `demo` to `S1` to `S8`: rejected because it changes the README `Run it` snippet and mixes JSON replace savers with binary append-log savers in the opening table.
+  - Turning `--torn` on by default: rejected because it multiplies worlds on larger payloads and makes sampled non-proof verdicts more likely on ordinary savers.
+  - Mixing `S6` to `S8` into `GALLERY`: rejected because `GALLERY` holds `(title, save(path, value))` tuples while log savers take `(root)` with custom setups and checks.
+- **Consequences:** `demo` stays byte-identical, `corpus` verifies all twelve golden verdict columns across `S1` to `S8` (and kills the torn-off mutant on `S6`), and multi-sector reports with torn off clearly tell users to rerun with `--torn`.

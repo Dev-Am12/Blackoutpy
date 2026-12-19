@@ -43,7 +43,8 @@ python -m blackoutpy check examples/gallery.py:s1_save load --old-file old.json 
 ## What you should see
 
 - `demo` prints the five-row verdict table (`S1` through `S5`), the full failing timeline for `S1`, and a usage hint.
-- `corpus` compares `S1` through `S5` against `tests/golden_verdicts.json` and ends with `corpus: 5 of 5 match`.
+- `corpus` compares `S1` through `S8` against `tests/golden_verdicts.json` (with torn off and on) and ends with
+  `corpus: 8 of 8 match the golden verdicts`.
 - `check` on `s1_save` prints `ATOMICITY   UNSAFE`, `DURABILITY  UNSAFE`, failing timelines, and replay tokens.
 - `check` on `s5_save` prints `ATOMICITY   SAFE` and `DURABILITY  SAFE` with exit code `0`.
 - `unittest` runs the quick-tier test suite (including doc commands, conformance controls, and golden verdicts).

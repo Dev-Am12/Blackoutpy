@@ -132,6 +132,66 @@ class ReportTests(unittest.TestCase):
         r2 = check_saver(gallery.s3_save, gallery.load, {"k": 1}, {"k": 2})
         self.assertEqual(r1.text, r2.text)
 
+    def test_torn_hint_for_multi_sector_write_and_twins(self):
+        """2048-byte write with torn off emits exact note line; 8-byte and torn-on omit it."""
+        def save_raw(path, value):
+            dirpath = os.path.dirname(path)
+            tmp = os.path.join(dirpath, "state.json.tmp")
+            with open(tmp, "wb") as fh:
+                fh.write(value)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+            dfd = os.open(dirpath, os.O_RDONLY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+
+        def save_raw_chmod(path, value):
+            dirpath = os.path.dirname(path)
+            tmp = os.path.join(dirpath, "state.json.tmp")
+            with open(tmp, "wb") as fh:
+                fh.write(value)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+            dfd = os.open(dirpath, os.O_RDONLY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+
+        def load_raw(path):
+            with open(path, "rb") as fh:
+                return fh.read()
+
+        big_old = b"a" * 2048
+        big_new = b"b" * 2048
+        rep_big = check_saver(save_raw, load_raw, big_old, big_new, torn=False)
+        expected_note = (
+            "note:       a write of 2048 bytes spans 4 sectors; rerun with --torn to test torn writes"
+        )
+        big_lines = rep_big.text.splitlines()
+        self.assertIn(expected_note, big_lines)
+        settings_idx = next(i for i, ln in enumerate(big_lines) if ln.startswith("settings:"))
+        self.assertEqual(big_lines[settings_idx + 1], expected_note)
+
+        # When accepted: is present, note: appears right after accepted:.
+        rep_acc = check_saver(save_raw_chmod, load_raw, big_old, big_new, torn=False)
+        acc_lines = rep_acc.text.splitlines()
+        accepted_idx = next(i for i, ln in enumerate(acc_lines) if ln.startswith("accepted:"))
+        self.assertEqual(acc_lines[accepted_idx + 1], expected_note)
+
+        # Twin 1: 8-byte write emits no note: line.
+        rep_small = check_saver(save_raw, load_raw, b"12345678", b"87654321", torn=False)
+        self.assertNotIn("note:", rep_small.text)
+
+        # Twin 2: torn=True emits no note: line.
+        rep_torn = check_saver(save_raw, load_raw, big_old, big_new, torn=True)
+        self.assertNotIn("note:", rep_torn.text)
+
 
 if __name__ == "__main__":
     unittest.main()

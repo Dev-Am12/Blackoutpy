@@ -71,7 +71,7 @@ class CliTests(unittest.TestCase):
         proc = _run_cli("corpus")
         stdout = _decode(proc.stdout)
         self.assertEqual(proc.returncode, 0, msg=_decode(proc.stderr))
-        self.assertIn("corpus: 5 of 5 match", stdout)
+        self.assertIn("corpus: 8 of 8 match the golden verdicts", stdout)
 
         from blackoutpy import cli
 

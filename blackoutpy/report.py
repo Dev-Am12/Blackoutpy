@@ -213,6 +213,25 @@ def _format_failure_block(prop_name, record, result, snapshots):
     return lines, {"crash_point": k, "model": record.failing_model, "cause": cause, "token": token}
 
 
+def _largest_multi_sector_write(log):
+    """Return (length, sector_count) for the largest single write spanning >= 2 sectors."""
+    best = None
+    for call in log.calls:
+        if call["call"] != "write":
+            continue
+        nbytes = len(bytes.fromhex(call["data"]["hex"]))
+        if nbytes == 0:
+            continue
+        offset = call["offset"]
+        first_sector = offset // SECTOR_SIZE
+        last_sector = (offset + nbytes - 1) // SECTOR_SIZE
+        sectors = last_sector - first_sector + 1
+        if sectors >= 2:
+            if best is None or nbytes > best[0] or (nbytes == best[0] and sectors > best[1]):
+                best = (nbytes, sectors)
+    return best
+
+
 def build_saver_report(save_name, params_text, order, order_source, loader_name, old_val, result):
     """Render a deterministic ASCII report for check_saver()."""
     models_text = "strict, relaxed" if result.model == "both" else result.model
@@ -234,6 +253,14 @@ def build_saver_report(save_name, params_text, order, order_source, loader_name,
             f"{name} x{count}" for name, count in sorted(result.recorded.accepted.items())
         )
         lines.append(f"accepted:   {items} (run, not modelled)")
+    if not result.torn:
+        multi = _largest_multi_sector_write(result.log)
+        if multi is not None:
+            nbytes, sectors = multi
+            lines.append(
+                f"note:       a write of {nbytes} bytes spans {sectors} sectors; "
+                "rerun with --torn to test torn writes"
+            )
     lines.extend([
         f"search:     {_format_search_line(result)}",
         "",
