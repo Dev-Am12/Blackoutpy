@@ -384,6 +384,30 @@ class VfsTests(unittest.TestCase):
         self.assertEqual(second["calls"][0]["data"], {"hex": "343536"})
         self.assertEqual(vfs.oplog(), second)
 
+    def test_F9_size_payload_and_call_caps(self):
+        """Huge offset/payload writes fail loudly; 10 MiB and 10k 1-byte writes succeed."""
+        vfs_huge = Vfs(files={"f": b""})
+        with self.assertRaises(VfsUnsupportedError) as ctx1:
+            vfs_huge.write(1, 2 ** 40, b"x")
+        self.assertIn("64 MiB", str(ctx1.exception))
+
+        with self.assertRaises(VfsUnsupportedError) as ctx2:
+            vfs_huge.truncate(1, 2 ** 40)
+        self.assertIn("64 MiB", str(ctx2.exception))
+
+        vfs_big = Vfs(files={"f": b""})
+        with self.assertRaises(VfsUnsupportedError) as ctx3:
+            vfs_big.write(1, 0, b"x" * (20 * 1024 * 1024))
+        self.assertIn("16 MiB", str(ctx3.exception))
+
+        vfs_ok = Vfs(files={"f": b""})
+        self.assertEqual(vfs_ok.write(1, 0, b"x" * (10 * 1024 * 1024)), 10 * 1024 * 1024)
+
+        vfs_many = Vfs(files={"f": b""})
+        for _ in range(10_000):
+            vfs_many.write(1, 0, b"a")
+        self.assertEqual(len(vfs_many.oplog()["calls"]), 10_000)
+
 
 if __name__ == "__main__":
     unittest.main()

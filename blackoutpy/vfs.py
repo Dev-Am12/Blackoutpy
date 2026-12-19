@@ -4,8 +4,13 @@ import copy
 import errno
 import os
 
-from blackoutpy.errors import UnsupportedCallError
+from blackoutpy.errors import UnsupportedCallError, raise_tool_error
 from blackoutpy.model import OpLogError, is_nonneg_int, split_path, validate_path
+
+
+MAX_FILE_SIZE = 64 * 1024 * 1024
+MAX_TOTAL_WRITTEN = 16 * 1024 * 1024
+MAX_RECORDED_CALLS = 100_000
 
 
 class VfsUnsupportedError(UnsupportedCallError):
@@ -79,7 +84,15 @@ class Vfs:
         self._entries = entries
         self._inodes = inodes
         self._next_inode = len(setup_files) + 1
+        self._total_written = 0
         self._calls = []
+
+    def _check_call_cap(self):
+        if len(self._calls) >= MAX_RECORDED_CALLS:
+            raise_tool_error(VfsUnsupportedError(
+                f"the code under test recorded more than {MAX_RECORDED_CALLS} calls in one run; "
+                "reduce the number of operations"
+            ))
 
     def _require_inode(self, inode):
         if isinstance(inode, bool) or not isinstance(inode, int) or inode not in self._inodes:
@@ -110,12 +123,17 @@ class Vfs:
         if entry[0] != "dir":
             raise _os_error(errno.ENOTDIR, dpath)
 
+    def _append_call(self, call):
+        self._check_call_cap()
+        self._calls.append(call)
+
     def create(self, path):
         """Create an empty regular file at path and return its new inode id."""
         validate_path(path, allow_root=False, label="path")
         parent, name = self._walk_parent(path)
         if (parent, name) in self._entries:
             raise _os_error(errno.EEXIST, path)
+        self._check_call_cap()
         inode = self._next_inode
         self._next_inode += 1
         self._entries[(parent, name)] = ("file", inode)
@@ -129,6 +147,7 @@ class Vfs:
         parent, name = self._walk_parent(path)
         if (parent, name) in self._entries:
             raise _os_error(errno.EEXIST, path)
+        self._check_call_cap()
         self._entries[(parent, name)] = ("dir", None)
         self._calls.append({"call": "mkdir", "path": path})
 
@@ -141,6 +160,7 @@ class Vfs:
             raise _os_error(errno.ENOENT, path)
         if entry[0] == "dir":
             raise _os_error(errno.EISDIR, path)
+        self._check_call_cap()
         del self._entries[(parent, name)]
         self._calls.append({"call": "unlink", "path": path})
 
@@ -155,6 +175,7 @@ class Vfs:
             raise _os_error(errno.ENOTDIR, path)
         if any(d == path for d, _ in self._entries):
             raise _os_error(errno.ENOTEMPTY, path)
+        self._check_call_cap()
         del self._entries[(parent, name)]
         self._calls.append({"call": "rmdir", "path": path})
 
@@ -175,6 +196,7 @@ class Vfs:
         dst_entry = self._entries.get((dst_parent, dst_name))
         if dst_entry is not None and dst_entry[0] == "dir":
             raise _os_error(errno.EISDIR, dst)
+        self._check_call_cap()
         del self._entries[(src_parent, src_name)]
         self._entries[(dst_parent, dst_name)] = src_entry
         self._calls.append({"call": "rename", "src": src, "dst": dst})
@@ -186,12 +208,24 @@ class Vfs:
         payload = _to_bytes(data, "data")
         if not payload:
             return 0
+        end = offset + len(payload)
+        if end > MAX_FILE_SIZE:
+            raise_tool_error(VfsUnsupportedError(
+                f"the code under test exceeded the maximum file size of 64 MiB "
+                f"(offset {offset}, length {len(payload)}); use a smaller file or offset"
+            ))
+        if self._total_written + len(payload) > MAX_TOTAL_WRITTEN:
+            raise_tool_error(VfsUnsupportedError(
+                "the code under test wrote more than 16 MiB in one run; "
+                "use a smaller value in old and new"
+            ))
+        self._check_call_cap()
         if len(buf) < offset:
             buf.extend(b"\x00" * (offset - len(buf)))
-        end = offset + len(payload)
         if len(buf) < end:
             buf.extend(b"\x00" * (end - len(buf)))
         buf[offset:end] = payload
+        self._total_written += len(payload)
         self._calls.append({
             "call": "write",
             "inode": inode,
@@ -204,6 +238,12 @@ class Vfs:
         """Resize inode to size bytes (shrinking or zero-extending); always recorded."""
         buf = self._require_inode(inode)
         _require_nonneg_int(size, "size")
+        if size > MAX_FILE_SIZE:
+            raise_tool_error(VfsUnsupportedError(
+                f"the code under test exceeded the maximum file size of 64 MiB "
+                f"(truncate size {size}); use a smaller size"
+            ))
+        self._check_call_cap()
         if size < len(buf):
             del buf[size:]
         elif size > len(buf):
@@ -228,7 +268,7 @@ class Vfs:
         call = {"call": kind, "inode": inode}
         if fail:
             call["fail"] = True
-        self._calls.append(call)
+        self._append_call(call)
 
     def fsync(self, inode, fail=False):
         """Record an fsync barrier on inode (never raises for fail=True)."""
@@ -242,13 +282,13 @@ class Vfs:
         """Record a directory barrier on path (root is '')."""
         validate_path(path, allow_root=True, label="path")
         self._require_dir(path)
-        self._calls.append({"call": "fsyncdir", "path": path})
+        self._append_call({"call": "fsyncdir", "path": path})
 
     def ack(self, token):
         """Record an acknowledgement marker with a non-empty string token (M3.20)."""
         if not isinstance(token, str) or not token:
             raise ValueError(f"ack token must be a non-empty string, got {token!r}")
-        self._calls.append({"call": "ack", "token": token})
+        self._append_call({"call": "ack", "token": token})
 
     def lookup(self, path):
         """Return ('file', inode), ('dir', None), or None for path."""

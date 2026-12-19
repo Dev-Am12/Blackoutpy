@@ -104,9 +104,13 @@ Verdicts:
 - Directory renames (refused with `VfsUnsupportedError` naming the operation).
 - Disk-full errors.
 - Crashes during recovery.
-- Direct `io.FileIO` and `io.open_code` are refused by the classification table, and every unclassified public
-  callable on `os`, `posix`/`nt`, `io`, and `fcntl` is refused by default; a pre-captured reference (such as
-  `real_fileio = io.FileIO` saved before patching) is not stopped until the planned audit-hook tripwire lands.
+- Direct `io.FileIO` and `io.open_code` are refused by the classification table, every unclassified public callable
+  on `os`, `posix`/`nt`, `io`, and `fcntl` is refused by default, and a lazy `sys.addaudithook` tripwire stops
+  escaped real file writes, renames, removes, mkdirs, rmdirs, truncates, links, chmods, and utimes (recording the
+  error even if caught). Residual: Python emits no audit event for `os.write`, `os.pwrite`, `os.ftruncate`,
+  `os.fsync`, or `os.sync`, so a real descriptor opened before a session started is not guarded.
+- Resource caps: single file size is capped at 64 MiB, total written payload per run at 16 MiB, and recorded calls
+  per run at 100,000; exceeding a cap raises `UnsupportedCallError`.
 - Observation calls: `os.path.exists`, `os.path.isfile`, `os.path.isdir`, `os.path.lexists`, `os.path.islink`,
   `os.path.getsize`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`, `os.scandir`, `os.walk`, `os.access`, and
   `os.makedirs` are modelled against the volatile virtual disk; `os.fwalk`, `os.chown`, `os.fchown`, `os.lchown`,

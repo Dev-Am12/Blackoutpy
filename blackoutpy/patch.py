@@ -455,14 +455,17 @@ def _build_replacements(vfs, fds, root, orig, accepted):
     for dotted, os_key in _MIRROR_STATIC:
         if dotted not in replacements and os_key in replacements:
             replacements[dotted] = replacements[os_key]
-    # Catch any callable injected into os/posix/nt/io/fcntl after import time.
+    # Fast zero-allocation check: dict_keys == frozenset skips scanning unchanged modules.
     for mod_name in _DEFAULT_DENY_MODULES:
         mod = _BASE_MODULES[mod_name]
-        extra = set(vars(mod)) - _KNOWN_MOD_KEYS[mod_name]
-        for attr in extra:
+        mod_dict = vars(mod)
+        known = _KNOWN_MOD_KEYS[mod_name]
+        if mod_dict.keys() == known:
+            continue
+        for attr in mod_dict.keys() - known:
             if attr.startswith("_"):
                 continue
-            if not callable(getattr(mod, attr)):
+            if not callable(mod_dict[attr]):
                 continue
             dotted = f"{mod_name}.{attr}"
             if dotted in replacements:
@@ -475,6 +478,12 @@ def _build_replacements(vfs, fds, root, orig, accepted):
     return replacements
 
 
+_PATCHED_TARGETS = tuple(
+    (name, *_resolve_parent_and_attr(name)) for name in PATCHED_NAMES if _exists_attr(name)
+)
+_TARGET_CACHE = {name: (parent, attr) for name, parent, attr in _PATCHED_TARGETS}
+
+
 def install(vfs, fds, root=DEFAULT_ROOT, accepted=None):
     """Install interception replacements and return saved original callables."""
     global _ACTIVE
@@ -484,18 +493,16 @@ def install(vfs, fds, root=DEFAULT_ROOT, accepted=None):
         ))
     accepted_counts = {} if accepted is None else accepted
     # Snapshot originals for PATCHED_NAMES first so modelled wrappers see real functions.
-    orig_base = {}
-    for name in PATCHED_NAMES:
-        if _exists_attr(name):
-            parent, attr = _resolve_parent_and_attr(name)
-            orig_base[name] = getattr(parent, attr)
+    orig_base = {name: getattr(parent, attr) for name, parent, attr in _PATCHED_TARGETS}
     replacements = _build_replacements(vfs, fds, root, orig_base, accepted_counts)
     saved = {}
-    for name in replacements:
-        parent, attr = _resolve_parent_and_attr(name)
-        saved[name] = (parent, attr, getattr(parent, attr))
     for name, func in replacements.items():
-        parent, attr, _ = saved[name]
+        target = _TARGET_CACHE.get(name)
+        if target is None:
+            target = _resolve_parent_and_attr(name)
+            _TARGET_CACHE[name] = target
+        parent, attr = target
+        saved[name] = (parent, attr, getattr(parent, attr))
         setattr(parent, attr, func)
     _ACTIVE = True
     return saved

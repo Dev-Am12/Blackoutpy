@@ -40,19 +40,33 @@ class SessionTests(unittest.TestCase):
                 )
 
     def test_D_real_open_bypass_fails_loudly_and_real_disk_untouched(self):
-        """Ensure bypassing interception with a pre-captured real open fails with WorkloadError."""
+        """Module-level REAL_OPEN is swept safely; a hidden dict alias hits the tripwire."""
         self.assertFalse(os.path.exists(VIRTUAL_ROOT))
         with tempfile.TemporaryDirectory() as tmp:
             before = os.listdir(tmp)
 
-            def bypass(root):
+            # Swept module global REAL_OPEN is rebound to virtual open() cleanly.
+            def swept_bypass(root):
                 target = os.path.join(root, "escape")
                 with REAL_OPEN(target, "wb") as f:
+                    f.write(b"ok")
+
+            run = run_recorded(swept_bypass)
+            self.assertEqual(run.calls[0]["path"], "escape")
+            self.assertFalse(os.path.exists(VIRTUAL_ROOT))
+            self.assertEqual(os.listdir(tmp), before)
+
+            # Unswept hidden dict alias escapes sweep and is stopped by the tripwire.
+            hidden = {"open": REAL_OPEN}
+
+            def hidden_bypass(root):
+                target = os.path.join(root, "escape")
+                with hidden["open"](target, "wb") as f:
                     f.write(b"oops")
 
-            with self.assertRaises(WorkloadError) as ctx:
-                run_recorded(bypass)
-            self.assertIsNotNone(ctx.exception.__cause__)
+            with self.assertRaises(UnsupportedCallError) as ctx:
+                run_recorded(hidden_bypass)
+            self.assertIn("a real file operation escaped the simulation: open", str(ctx.exception))
             self.assertFalse(os.path.exists(VIRTUAL_ROOT))
             self.assertEqual(os.listdir(tmp), before)
 

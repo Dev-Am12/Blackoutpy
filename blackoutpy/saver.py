@@ -90,10 +90,10 @@ def _snapshot_vfs(vfs, dpath=""):
     return dirs, files
 
 
-def _sanity_load(vfs, root, load, expected, label):
+def _sanity_load(vfs, root, load, expected, label, funcs=()):
     path = os.path.join(root, "data", "state.json")
     try:
-        with activate(vfs, root=root):
+        with activate(vfs, root=root, funcs=(load, *funcs)):
             try:
                 value = load(path)
             except BaseException as exc:
@@ -166,12 +166,12 @@ def check_saver(
         _call_save(save, os.path.join(root, "data", "state.json"), old, resolved_order)
 
     try:
-        old_run = run_recorded(_run_old, dirs=["data"])
+        old_run = run_recorded(_run_old, dirs=["data"], funcs=(save, load))
     except WorkloadError as exc:
         if order_source == "default" and isinstance(exc.__cause__, TypeError):
             raise UsageError(f"{exc}; {_DISAGREE_TAIL}") from exc.__cause__
         raise
-    _sanity_load(old_run.vfs, old_run.root, load, old, "save(old)")
+    _sanity_load(old_run.vfs, old_run.root, load, old, "save(old)", funcs=(save, load))
     base_dirs, base_files = _snapshot_vfs(old_run.vfs)
     if "data" not in base_dirs:
         base_dirs.insert(0, "data")
@@ -180,8 +180,8 @@ def check_saver(
         _call_save(save, os.path.join(root, "data", "state.json"), new, resolved_order)
         ack("new")
 
-    main_run = run_recorded(_run_main, dirs=base_dirs, files=base_files)
-    _sanity_load(main_run.vfs, main_run.root, load, new, "save(new)")
+    main_run = run_recorded(_run_main, dirs=base_dirs, files=base_files, funcs=(save, load))
+    _sanity_load(main_run.vfs, main_run.root, load, new, "save(new)", funcs=(save, load))
 
     properties = {
         "ATOMICITY": _make_atomicity_check(load, old, new),
@@ -194,6 +194,7 @@ def check_saver(
         torn=torn,
         seed=seed,
         max_states=max_states,
+        funcs=(save, load),
     )
     save_name = getattr(save, "__name__", repr(save))
     loader_name = getattr(load, "__name__", repr(load))

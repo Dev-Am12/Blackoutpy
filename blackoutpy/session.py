@@ -4,8 +4,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 import json
 import os
+import sys
 
-from blackoutpy import patch, tempdir
+from blackoutpy import patch, sweep, tempdir, tripwire
 from blackoutpy.errors import (
     BlackoutpyError,
     NondeterminismError,
@@ -44,32 +45,45 @@ def ack(token):
 
 
 @contextmanager
-def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED):
-    """Install interception for vfs under root and always restore on exit."""
+def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED, funcs=()):
+    """Install interception, tempdir, alias sweep, bytecode guard, and tripwire."""
     global _CURRENT_VFS
     fds = FakeFds(vfs)
     accepted = {}
     saved = patch.install(vfs, fds, root=root, accepted=accepted)
     saved_temp = tempdir.install(vfs, root=root, seed=seed)
+    saved_sweep = sweep.install(funcs, sweep.build_registry(saved, saved_temp)) if funcs else []
     prev_errors = begin_error_recording()
+    prev_dwb = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    prev_trip = tripwire.set_active(True)
     prev = _CURRENT_VFS
     _CURRENT_VFS = vfs
     try:
         yield vfs
     finally:
-        end_error_recording(prev_errors)
         _CURRENT_VFS = prev
+        tripwire.set_active(prev_trip)
+        sys.dont_write_bytecode = prev_dwb
+        end_error_recording(prev_errors)
+        sweep.restore(saved_sweep)
         tempdir.restore(saved_temp)
         patch.restore(saved)
 
 
-def _execute_once(workload, dirs, files, root):
+def _execute_once(workload, dirs, files, root, funcs=()):
     vfs = Vfs(dirs=dirs, files=files)
     accepted = {}
     fds = FakeFds(vfs)
+    all_funcs = (workload, *funcs)
     saved = patch.install(vfs, fds, root=root, accepted=accepted)
     saved_temp = tempdir.install(vfs, root=root)
+    registry = sweep.build_registry(saved, saved_temp)
+    saved_sweep = sweep.install(all_funcs, registry)
     prev_errors = begin_error_recording()
+    prev_dwb = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    prev_trip = tripwire.set_active(True)
     global _CURRENT_VFS
     prev = _CURRENT_VFS
     _CURRENT_VFS = vfs
@@ -85,25 +99,28 @@ def _execute_once(workload, dirs, files, root):
             raise
         raise_if_swallowed(get_recorded_errors())
     finally:
-        end_error_recording(prev_errors)
         _CURRENT_VFS = prev
+        tripwire.set_active(prev_trip)
+        sys.dont_write_bytecode = prev_dwb
+        end_error_recording(prev_errors)
+        sweep.restore(saved_sweep)
         tempdir.restore(saved_temp)
         patch.restore(saved)
     return vfs, accepted
 
 
-def run_recorded(workload, *, dirs=(), files=None, root=VIRTUAL_ROOT):
+def run_recorded(workload, *, dirs=(), files=None, root=VIRTUAL_ROOT, funcs=()):
     """Run workload twice on fresh Vfs instances, checking sanity and determinism."""
     if os.path.exists(root):
         raise BlackoutpyError(
             f"virtual root {root!r} already exists on the real disk; choose a nonexistent path"
         )
-    vfs1, accepted1 = _execute_once(workload, dirs, files, root)
+    vfs1, accepted1 = _execute_once(workload, dirs, files, root, funcs=funcs)
     log1 = vfs1.oplog()
     if not any(call["call"] not in _NON_MUTATING_CALLS for call in log1["calls"]):
         raise WorkloadError("the workload made no file change under the virtual root")
 
-    vfs2, _ = _execute_once(workload, dirs, files, root)
+    vfs2, _ = _execute_once(workload, dirs, files, root, funcs=funcs)
     log2 = vfs2.oplog()
     if json.dumps(log1, sort_keys=True) != json.dumps(log2, sort_keys=True):
         raise NondeterminismError(

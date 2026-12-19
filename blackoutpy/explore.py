@@ -89,15 +89,17 @@ def _rebuild_vfs_from_image(observes, image):
     return Vfs(dirs=dirs, files=files)
 
 
-def _wrap_checker(prop_name, check_fn, observes, root, cache, messages):
+def _wrap_checker(prop_name, check_fn, observes, root, cache, messages, funcs=()):
     """Wrap check(root, acked) as an image-level checker with per-(image, prop, acked) caching."""
+    target_funcs = (check_fn, *funcs)
+
     def _checker(image, acked):
         key = (image, prop_name, acked)
         if key in cache:
             return cache[key]
         vfs = _rebuild_vfs_from_image(observes, image)
         try:
-            with activate(vfs, root=root):
+            with activate(vfs, root=root, funcs=target_funcs):
                 try:
                     outcome = check_fn(root, acked)
                 except BaseException as exc:
@@ -137,6 +139,7 @@ def explore_properties(
     torn=False,
     seed=DEFAULT_SEED,
     max_states=DEFAULT_MAX_STATES,
+    funcs=(),
 ):
     """Evaluate named check(root, acked) properties across recorded's operation log."""
     if model not in ("both", "strict", "relaxed"):
@@ -150,7 +153,7 @@ def explore_properties(
     sampled_info = []
 
     for prop_name, check_fn in properties.items():
-        wrapped = _wrap_checker(prop_name, check_fn, observes, recorded.root, cache, messages)
+        wrapped = _wrap_checker(prop_name, check_fn, observes, recorded.root, cache, messages, funcs=funcs)
         if model == "both":
             sv = check_property(
                 log, "strict", observes, wrapped, torn=torn, prune=False,
@@ -207,7 +210,7 @@ def explore(
     if setup is not None:
         dirs = setup.get("dirs", ())
         files = setup.get("files")
-    recorded = run_recorded(workload, dirs=dirs, files=files)
+    recorded = run_recorded(workload, dirs=dirs, files=files, funcs=(workload, check))
     return explore_properties(
         recorded,
         {"CHECK": check},
@@ -215,4 +218,5 @@ def explore(
         torn=torn,
         seed=seed,
         max_states=max_states,
+        funcs=(workload, check),
     )

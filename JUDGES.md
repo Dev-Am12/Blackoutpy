@@ -3,7 +3,9 @@
 Blackoutpy exercises your save function against a simulated disk under a virtual root, enumerates the states its
 stated model allows after a power cut, and reports the smallest failing timeline with a replay token. Every public
 callable in `os`, `posix`/`nt`, `io`, and `fcntl` is classified (modelled, pure, accepted-not-modelled, or refused
-by default), and pre-captured references saved before patching await the planned audit-hook tripwire.
+by default), and a lazy audit-hook tripwire stops escaped real file operations; because Python emits no audit event
+for `os.write`, `os.pwrite`, `os.ftruncate`, `os.fsync`, or `os.sync`, a real descriptor opened before a session is
+not guarded.
 
 ## Requirements
 
