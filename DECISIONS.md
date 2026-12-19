@@ -114,3 +114,37 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Skipping no-op `truncate` calls when the size matches the current volatile size: rejected because M3.7 emits `S(inode, size)` unconditionally, and a durable base or earlier relaxed world can differ from the volatile size.
   - Recording calls before validating preconditions, or raising `EIO` inside `Vfs.fsync(fail=True)`: rejected because failed calls did not happen in the volatile state, and raising inside `Vfs` would tangle storage recording with interception control flow.
 - **Consequences:** Replaying golden operation logs reproduces canonical JSON exactly, failed calls leave `oplog()["calls"]` unchanged, and `fail=True` handling stays isolated for step 4.1.
+
+## D-12: Use a fixed VIRTUAL_BUFFER_SIZE = 8192
+
+- **Decision:** Set `VIRTUAL_BUFFER_SIZE = 8192` in `blackoutpy/rawio.py` for default buffering (`buffering < 0` and text `buffering == 1`), independent of the host and Python version.
+- **Context:** Buffering chunk sizes determine how `BufferedWriter` splits writes into raw `write` calls, which in turn determines the micro-operations and crash states explored.
+- **Alternatives rejected:**
+  - Following `io.DEFAULT_BUFFER_SIZE` or the host filesystem block size: rejected because chunking — and therefore verdicts — would vary across machines and Python versions.
+- **Consequences:** Buffer chunking is deterministic across Windows, macOS, Linux, and Python 3.11 to 3.14.
+
+## D-13: Allocate simulated descriptors lowest-free starting at 2**30
+
+- **Decision:** `FakeFds` allocates simulated integer descriptors lowest-free starting at `2**30`, reusing the lowest closed descriptor.
+- **Context:** Simulated descriptors must never collide with real OS descriptors held by Python, tests, or stdin/stdout/stderr, while remaining deterministic and easy to recognise.
+- **Alternatives rejected:**
+  - Starting at small integers (such as `3` or `100`): rejected because they can collide with real descriptors in the process.
+  - Monotonically increasing ids without reuse: rejected because reusing lowest-free matches POSIX descriptor allocation semantics.
+- **Consequences:** Real descriptors are cleanly distinguished by `fd < 2**30` (`is_fake(fd)` returns `False`).
+
+## D-14: Preserve locale default text encoding via io.text_encoding
+
+- **Decision:** When `encoding=None` in text mode, `open_virtual` resolves the encoding via `io.text_encoding(encoding)` through `io.TextIOWrapper`, matching real `open()`.
+- **Context:** Real Python programs rely on `open()`'s locale default encoding behaviour (and `PYTHONUTF8` / `-X utf8` when enabled).
+- **Alternatives rejected:**
+  - Forcing UTF-8 unconditionally: rejected because it diverges from CPython's `open()` contract on locales where the default differs (such as Windows without UTF-8 mode).
+- **Consequences:** Text encoding behaviour matches real `open()` on the host; tests that require cross-platform byte equality pass explicit `encoding="utf-8"`.
+
+## D-15: Refuse durability-altering and unknown open flags; ignore harmless ones
+
+- **Decision:** `FakeFds.open_path` refuses `O_SYNC`, `O_DSYNC`, `O_RSYNC`, `O_DIRECT`, `O_NONBLOCK`, `O_TMPFILE`, and any unknown flag bit with `VfsUnsupportedError` naming the flag. Harmless flags (`O_CLOEXEC`, `O_BINARY`, `O_NOINHERIT`, `O_NOCTTY`, `O_NOFOLLOW`, `O_LARGEFILE`) are accepted and ignored via `getattr(os, name, 0)`.
+- **Context:** Durability-altering flags change what barriers exist in ways the persistence model does not represent; silently ignoring them would risk false `SAFE` verdicts.
+- **Alternatives rejected:**
+  - Silently ignoring unknown or sync flags: rejected because it violates the default-deny invariant and could misreport crash safety.
+  - Failing on platform-specific harmless flags like `O_BINARY` or `O_CLOEXEC`: rejected because CPython's `io.FileIO` passes them automatically on Windows and POSIX.
+- **Consequences:** Supported opens match CPython's exact flag bitmasks per platform, and unmodelled flags fail loudly with their name.
