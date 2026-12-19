@@ -120,29 +120,38 @@ class GoldenVerdictTests(unittest.TestCase):
     """Compare blackoutpy.model against tests/golden_verdicts.json and subset laws."""
 
     def test_all_golden_savers_match_expected_verdicts(self):
-        """Run S1..S9 across strict, relaxed, and relaxed+torn and check every field."""
+        """Run S1..S9 across strict, relaxed, strict+torn, and relaxed+torn and check every field."""
         checkers = _load_gallery_checkers()
         data = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
         for saver in data["savers"]:
             with self.subTest(saver=saver["id"]):
                 a_strict, d_strict = _evaluate_saver(checkers, saver, "strict", False)
                 a_relaxed, d_relaxed = _evaluate_saver(checkers, saver, "relaxed", False)
-                a_relaxed_torn, _ = _evaluate_saver(checkers, saver, "relaxed", True)
+                a_strict_torn, d_strict_torn = _evaluate_saver(checkers, saver, "strict", True)
+                a_relaxed_torn, d_relaxed_torn = _evaluate_saver(checkers, saver, "relaxed", True)
 
                 actual = {
                     "atomicity": {
                         "strict": a_strict,
                         "relaxed": a_relaxed,
+                        "strict_torn": a_strict_torn,
                         "relaxed_torn": a_relaxed_torn,
                         "verdict": _combine_verdict(a_strict, a_relaxed),
+                        "verdict_torn": _combine_verdict(a_strict_torn, a_relaxed_torn),
                     },
                     "durability": {
                         "strict": d_strict,
                         "relaxed": d_relaxed,
+                        "strict_torn": d_strict_torn,
+                        "relaxed_torn": d_relaxed_torn,
                         "verdict": _combine_verdict(d_strict, d_relaxed),
+                        "verdict_torn": _combine_verdict(d_strict_torn, d_relaxed_torn),
                     },
                 }
                 self.assertEqual(actual, saver["expected"])
+                if saver["id"] == "S6":
+                    self.assertEqual(actual["atomicity"]["verdict"], "SAFE")
+                    self.assertEqual(actual["atomicity"]["verdict_torn"], "DEPENDS ON FILESYSTEM")
 
     def test_model_subset_laws_on_300_seeded_random_logs(self):
         """Verify strict <= relaxed, relaxed <= relaxed+torn, strict <= strict+torn."""

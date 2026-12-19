@@ -11,6 +11,9 @@ EXPECTED_SAVER_IDS = {f"S{i}" for i in range(1, 10)}
 KNOWN_CHECKER_KINDS = {"replace", "log6", "log7"}
 MODEL_VERDICTS = {"SAFE", "UNSAFE"}
 COMBINED_VERDICTS = {"SAFE", "DEPENDS ON FILESYSTEM", "UNSAFE"}
+PER_MODEL_KEYS = ("strict", "relaxed", "strict_torn", "relaxed_torn")
+COMBINED_KEYS = ("verdict", "verdict_torn")
+EXPECTED_PROP_KEYS = set(PER_MODEL_KEYS) | set(COMBINED_KEYS)
 HEX_DIGITS = set("0123456789abcdefABCDEF")
 
 
@@ -87,27 +90,36 @@ def validate_golden(data):
         for prop, verdicts in expected.items():
             if not isinstance(verdicts, dict):
                 raise ValueError(f"{sid}.expected.{prop}: must be a dict")
-            for key, value in verdicts.items():
-                if key == "verdict":
-                    if value not in COMBINED_VERDICTS:
-                        raise ValueError(
-                            f"{sid}.expected.{prop}.verdict: invalid verdict {value!r}"
-                        )
-                else:
-                    if value not in MODEL_VERDICTS:
-                        raise ValueError(
-                            f"{sid}.expected.{prop}.{key}: invalid model verdict {value!r}"
-                        )
-            if "strict" not in verdicts or "relaxed" not in verdicts or "verdict" not in verdicts:
+            if set(verdicts.keys()) != EXPECTED_PROP_KEYS:
                 raise ValueError(
-                    f"{sid}.expected.{prop}: must contain strict, relaxed, and verdict"
+                    f"{sid}.expected.{prop}: keys must be {sorted(EXPECTED_PROP_KEYS)!r}, "
+                    f"got {sorted(verdicts.keys())!r}"
                 )
+            for key in PER_MODEL_KEYS:
+                value = verdicts[key]
+                if value not in MODEL_VERDICTS:
+                    raise ValueError(
+                        f"{sid}.expected.{prop}.{key}: invalid model verdict {value!r}"
+                    )
+            for key in COMBINED_KEYS:
+                value = verdicts[key]
+                if value not in COMBINED_VERDICTS:
+                    raise ValueError(
+                        f"{sid}.expected.{prop}.{key}: invalid verdict {value!r}"
+                    )
             computed = _combined_verdict(verdicts["strict"], verdicts["relaxed"])
             if verdicts["verdict"] != computed:
                 raise ValueError(
                     f"{sid}.expected.{prop}.verdict: got {verdicts['verdict']!r}, "
                     f"expected {computed!r} from strict={verdicts['strict']!r} "
                     f"and relaxed={verdicts['relaxed']!r}"
+                )
+            computed_torn = _combined_verdict(verdicts["strict_torn"], verdicts["relaxed_torn"])
+            if verdicts["verdict_torn"] != computed_torn:
+                raise ValueError(
+                    f"{sid}.expected.{prop}.verdict_torn: got {verdicts['verdict_torn']!r}, "
+                    f"expected {computed_torn!r} from strict_torn={verdicts['strict_torn']!r} "
+                    f"and relaxed_torn={verdicts['relaxed_torn']!r}"
                 )
 
 
@@ -135,6 +147,20 @@ class GoldenFileTests(unittest.TestCase):
         bad["savers"][2]["expected"]["atomicity"]["verdict"] = "SAFE"
         with self.assertRaises(ValueError):
             validate_golden(bad)
+
+    def test_changed_torn_column_fails_validation(self):
+        """Ensure altering a torn column so it contradicts verdict_torn fails validation."""
+        bad = copy.deepcopy(self.data)
+        s6 = next(s for s in bad["savers"] if s["id"] == "S6")
+        s6["expected"]["atomicity"]["strict_torn"] = "UNSAFE"
+        with self.assertRaises(ValueError):
+            validate_golden(bad)
+
+    def test_s6_torn_verdict_differs_from_untorn_M8_6(self):
+        """Ensure S6 atomicity reads SAFE without torn and DEPENDS ON FILESYSTEM with torn."""
+        s6 = next(s for s in self.data["savers"] if s["id"] == "S6")
+        self.assertEqual(s6["expected"]["atomicity"]["verdict"], "SAFE")
+        self.assertEqual(s6["expected"]["atomicity"]["verdict_torn"], "DEPENDS ON FILESYSTEM")
 
 
 if __name__ == "__main__":

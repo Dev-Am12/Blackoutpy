@@ -122,6 +122,9 @@ def _require_keys(call, call_index, required, optional=()):
 def _validate_setup(raw_setup):
     if not isinstance(raw_setup, dict):
         raise OpLogError("setup must be a dict (M3.3)")
+    extra_setup = sorted(set(raw_setup.keys()) - {"dirs", "files"})
+    if extra_setup:
+        raise OpLogError(f"setup: unexpected field(s) {extra_setup} (M3.17)")
     dirs_raw, files_raw = raw_setup.get("dirs"), raw_setup.get("files")
     if not isinstance(dirs_raw, list) or not isinstance(files_raw, dict):
         raise OpLogError("setup must contain list 'dirs' and dict 'files' (M3.3)")
@@ -282,7 +285,10 @@ def load_oplog(raw):
     if not isinstance(raw, dict):
         raise OpLogError("operation log must be a dict")
     if "setup" not in raw or "calls" not in raw:
-        raise OpLogError("operation log must contain 'setup' and 'calls'")
+        raise OpLogError("operation log must contain 'setup' and 'calls' (M3.17)")
+    extra_top = sorted(set(raw.keys()) - {"setup", "calls"})
+    if extra_top:
+        raise OpLogError(f"operation log: unexpected field(s) {extra_top} (M3.17)")
     if not isinstance(raw["calls"], list):
         raise OpLogError("calls must be a list")
 

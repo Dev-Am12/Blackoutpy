@@ -116,26 +116,31 @@ def _effective_count(free_tail, model, torn):
     return total
 
 
+def _canonical_world(k, choices):
+    """Build a World whose choices are sorted in ascending emission order (M3.5, section 5)."""
+    return World(crash_point=k, choices=tuple(sorted(choices, key=lambda pair: pair[0].op_id)))
+
+
 def _make_world(k, required, free_tail, spec):
-    """Materialise a World from a compact choice specification."""
+    """Materialise a canonical World from a compact choice specification."""
     selected = list(required)
     for unit, (state, torn_at) in zip(free_tail, spec):
         if state == "full":
             selected.extend((op, None) for op in unit.ops)
         elif state == "tear":
             selected.append((unit.ops[0], torn_at))
-    return World(crash_point=k, choices=tuple(selected))
+    return _canonical_world(k, selected)
 
 
 def _iter_exhaustive(k, required, free_tail, model, torn):
     if model == "strict":
         for t in range(len(free_tail) + 1):
             prefix = required + tuple((op, None) for u in free_tail[:t] for op in u.ops)
-            yield World(crash_point=k, choices=prefix)
+            yield _canonical_world(k, prefix)
             if torn and t < len(free_tail):
                 unit = free_tail[t]
                 for j in unit.tear_points:
-                    yield World(crash_point=k, choices=prefix + ((unit.ops[0], j),))
+                    yield _canonical_world(k, prefix + ((unit.ops[0], j),))
         return
 
     options = []
@@ -195,8 +200,8 @@ def _sample_strict(k, required, free_tail, torn, max_states, rng):
     def emit_spec(t, torn_at):
         prefix = required + tuple((op, None) for u in free_tail[:t] for op in u.ops)
         if torn_at is not None:
-            return World(crash_point=k, choices=prefix + ((free_tail[t].ops[0], torn_at),))
-        return World(crash_point=k, choices=prefix)
+            return _canonical_world(k, prefix + ((free_tail[t].ops[0], torn_at),))
+        return _canonical_world(k, prefix)
 
     for spec in candidates:
         if len(seen) >= max_states:

@@ -2,11 +2,14 @@
 
 import unittest
 
+from blackoutpy.enumerate import enumerate_crash_point
 from blackoutpy.model import ABSENT, OpLogError, load_oplog
 from blackoutpy.worlds import (
+    World,
     acked_tokens,
     build_units,
     list_worlds,
+    observe,
     observed_images,
     tear_points,
     world_count,
@@ -428,6 +431,27 @@ def _scenarios():
             ["d/settings"],
             {(b"OLD",), (b"",), (b"\x00\x00\x00",), (b"NEW",)},
         ),
+        (
+            "29_emission_order_later_forced_rename_M3_5_M4_5",
+            _base_setup(dirs=["d1", "d2"], files={"d1/s1": b"AAAA", "d2/s2": b"BB"}),
+            [
+                {"call": "rename", "src": "d1/s1", "dst": "r0"},
+                {"call": "mkdir", "path": "d2/m1"},
+                {"call": "truncate", "inode": 1, "size": 6},
+                {"call": "rename", "src": "r0", "dst": "d2/s2"},
+                {"call": "fsyncdir", "path": "d2"},
+            ],
+            "relaxed",
+            False,
+            5,
+            ["r0", "d2/s2", "d1/s1"],
+            {
+                (ABSENT, b"AAAA", ABSENT),
+                (ABSENT, b"AAAA\x00\x00", ABSENT),
+                (ABSENT, b"AAAA", b"AAAA"),
+                (ABSENT, b"AAAA\x00\x00", b"AAAA\x00\x00"),
+            },
+        ),
     ]
 
 
@@ -530,6 +554,220 @@ class ModelScenarioTests(unittest.TestCase):
                     with self.subTest(model=model, torn=torn, k=k):
                         expected_count = len(list_worlds(log, k, model, torn=torn))
                         self.assertEqual(world_count(log, k, model, torn=torn), expected_count)
+
+    def test_emission_order_later_forced_rename_and_unsorted_world(self):
+        """Ensure emission order holds via enumerate and direct unsorted World apply."""
+        log = load_oplog(
+            {
+                "setup": _base_setup(dirs=["d1", "d2"], files={"d1/s1": b"AAAA", "d2/s2": b"BB"}),
+                "calls": [
+                    {"call": "rename", "src": "d1/s1", "dst": "r0"},
+                    {"call": "mkdir", "path": "d2/m1"},
+                    {"call": "truncate", "inode": 1, "size": 6},
+                    {"call": "rename", "src": "r0", "dst": "d2/s2"},
+                    {"call": "fsyncdir", "path": "d2"},
+                ],
+            }
+        )
+        expected = {
+            (ABSENT, b"AAAA", ABSENT),
+            (ABSENT, b"AAAA\x00\x00", ABSENT),
+            (ABSENT, b"AAAA", b"AAAA"),
+            (ABSENT, b"AAAA\x00\x00", b"AAAA\x00\x00"),
+        }
+        res = enumerate_crash_point(log, 5, "relaxed", ["r0", "d2/s2", "d1/s1"])
+        self.assertEqual(res.images, expected)
+
+        # Pass forced later ops (#4, #5) before free earlier ops (#0, #1) directly.
+        ops = log.micro_ops
+        unsorted = World(
+            crash_point=5,
+            choices=((ops[4], None), (ops[5], None), (ops[0], None), (ops[1], None)),
+        )
+        self.assertEqual(
+            observe(log, unsorted, ["r0", "d2/s2", "d1/s1"]),
+            (ABSENT, b"AAAA", ABSENT),
+        )
+
+    def test_input_validation_M3_17_to_M3_20_with_allowed_twins(self):
+        """Ensure invalid logs are rejected with OpLogError while each allowed twin passes."""
+        cases = [
+            (
+                "unknown_top_level_key",
+                {"setup": _base_setup(), "calls": [], "extra": 1},
+                None,
+                {"setup": _base_setup(), "calls": []},
+            ),
+            (
+                "unknown_setup_key",
+                {"setup": {"dirs": [], "files": {}, "extra": 1}, "calls": []},
+                None,
+                {"setup": _base_setup(), "calls": []},
+            ),
+            (
+                "unknown_call_key",
+                {"setup": _base_setup(), "calls": [{"call": "mkdir", "path": "d", "extra": 1}]},
+                "0",
+                {"setup": _base_setup(), "calls": [{"call": "mkdir", "path": "d"}]},
+            ),
+            (
+                "missing_setup",
+                {"calls": []},
+                None,
+                {"setup": _base_setup(), "calls": []},
+            ),
+            (
+                "missing_calls",
+                {"setup": _base_setup()},
+                None,
+                {"setup": _base_setup(), "calls": []},
+            ),
+            (
+                "root_in_setup_dirs",
+                {"setup": {"dirs": [""], "files": {}}, "calls": []},
+                None,
+                {"setup": _base_setup(dirs=["d"]), "calls": [{"call": "fsyncdir", "path": ""}]},
+            ),
+            (
+                "root_in_setup_files",
+                {"setup": {"dirs": [], "files": {"": _hex(b"A")}}, "calls": []},
+                None,
+                {"setup": _base_setup(files={"a": b"A"}), "calls": []},
+            ),
+            (
+                "root_in_create",
+                {"setup": _base_setup(), "calls": [{"call": "create", "path": "", "inode": 1}]},
+                "0",
+                {"setup": _base_setup(), "calls": [{"call": "create", "path": "a", "inode": 1}]},
+            ),
+            (
+                "root_in_mkdir",
+                {"setup": _base_setup(), "calls": [{"call": "mkdir", "path": ""}]},
+                "0",
+                {"setup": _base_setup(), "calls": [{"call": "mkdir", "path": "d"}]},
+            ),
+            (
+                "root_in_unlink",
+                {"setup": _base_setup(files={"a": b"1"}), "calls": [{"call": "unlink", "path": ""}]},
+                "0",
+                {"setup": _base_setup(files={"a": b"1"}), "calls": [{"call": "unlink", "path": "a"}]},
+            ),
+            (
+                "root_in_rmdir",
+                {"setup": _base_setup(dirs=["d"]), "calls": [{"call": "rmdir", "path": ""}]},
+                "0",
+                {"setup": _base_setup(dirs=["d"]), "calls": [{"call": "rmdir", "path": "d"}]},
+            ),
+            (
+                "root_in_rename_src",
+                {
+                    "setup": _base_setup(files={"a": b"1"}),
+                    "calls": [{"call": "rename", "src": "", "dst": "a"}],
+                },
+                "0",
+                {
+                    "setup": _base_setup(files={"a": b"1"}),
+                    "calls": [{"call": "rename", "src": "a", "dst": "a"}],
+                },
+            ),
+            (
+                "root_in_rename_dst",
+                {
+                    "setup": _base_setup(files={"a": b"1"}),
+                    "calls": [{"call": "rename", "src": "a", "dst": ""}],
+                },
+                "0",
+                {
+                    "setup": _base_setup(files={"a": b"1"}),
+                    "calls": [{"call": "rename", "src": "a", "dst": "b"}],
+                },
+            ),
+            (
+                "missing_parent_create",
+                {"setup": _base_setup(), "calls": [{"call": "create", "path": "no/a", "inode": 1}]},
+                "0",
+                {
+                    "setup": _base_setup(),
+                    "calls": [
+                        {"call": "mkdir", "path": "no"},
+                        {"call": "create", "path": "no/a", "inode": 1},
+                    ],
+                },
+            ),
+            (
+                "missing_parent_mkdir",
+                {"setup": _base_setup(), "calls": [{"call": "mkdir", "path": "no/sub"}]},
+                "0",
+                {
+                    "setup": _base_setup(),
+                    "calls": [
+                        {"call": "mkdir", "path": "no"},
+                        {"call": "mkdir", "path": "no/sub"},
+                    ],
+                },
+            ),
+            (
+                "missing_parent_rename_dst",
+                {
+                    "setup": _base_setup(files={"a": b"1"}),
+                    "calls": [{"call": "rename", "src": "a", "dst": "no/a"}],
+                },
+                "0",
+                {
+                    "setup": _base_setup(files={"a": b"1"}),
+                    "calls": [
+                        {"call": "mkdir", "path": "no"},
+                        {"call": "rename", "src": "a", "dst": "no/a"},
+                    ],
+                },
+            ),
+            (
+                "non_bool_fail",
+                {
+                    "setup": _base_setup(files={"a": b"1"}),
+                    "calls": [{"call": "fsync", "inode": 1, "fail": 1}],
+                },
+                "0",
+                {
+                    "setup": _base_setup(files={"a": b"1"}),
+                    "calls": [{"call": "fsync", "inode": 1, "fail": True}],
+                },
+            ),
+            (
+                "empty_ack_token",
+                {"setup": _base_setup(), "calls": [{"call": "ack", "token": ""}]},
+                "0",
+                {"setup": _base_setup(), "calls": [{"call": "ack", "token": "new"}]},
+            ),
+        ]
+        for label, bad_raw, idx_text, good_raw in cases:
+            with self.subTest(case=label):
+                with self.assertRaises(OpLogError) as ctx:
+                    load_oplog(bad_raw)
+                if idx_text is not None:
+                    self.assertIn(idx_text, str(ctx.exception))
+                load_oplog(good_raw)
+
+        # M3.5 self-rename and M3.20 write+truncate on unlinked inode are accepted.
+        self_rename = load_oplog(
+            {
+                "setup": _base_setup(files={"a": b"OK"}),
+                "calls": [{"call": "rename", "src": "a", "dst": "a"}],
+            }
+        )
+        self.assertEqual(observed_images(self_rename, 1, "relaxed", ["a"]), {(b"OK",)})
+
+        unlinked = load_oplog(
+            {
+                "setup": _base_setup(files={"a": b"ABCD"}),
+                "calls": [
+                    {"call": "unlink", "path": "a"},
+                    {"call": "write", "inode": 1, "offset": 0, "data": _hex(b"ZZ")},
+                    {"call": "truncate", "inode": 1, "size": 2},
+                ],
+            }
+        )
+        self.assertEqual(observed_images(unlinked, 3, "strict", ["a"]), {(b"ABCD",), (ABSENT,)})
 
     def test_oplog_validation_errors_name_call_index(self):
         """Ensure ill-formed logs raise OpLogError naming the offending call index."""

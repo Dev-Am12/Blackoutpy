@@ -183,7 +183,7 @@ def apply_world(log, world):
     entries = dict(log.base_entries)
     inodes = {ino: (bytearray(data), size) for ino, (data, size) in log.base_inodes}
 
-    for op, torn_at in world.choices:
+    for op, torn_at in sorted(world.choices, key=lambda pair: pair[0].op_id):
         if op.kind == "L":
             entries[(op.dir_path, op.name)] = op.target
             if isinstance(op.target, int) and op.target not in inodes:

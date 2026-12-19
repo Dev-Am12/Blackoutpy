@@ -7,6 +7,9 @@ import unittest
 from blackoutpy.enumerate import (
     EXHAUSTIVE_LIMIT,
     PropertyVerdict,
+    _iter_selected_worlds,
+    _sample_relaxed,
+    _sample_strict,
     check_property,
     enumerate_crash_point,
     enumerate_log,
@@ -292,6 +295,93 @@ class EnumerateTests(unittest.TestCase):
         )
         res = enumerate_crash_point(log, 1, "strict", ["x"])
         self.assertEqual(res.images, {(ABSENT,), (b"",)})
+
+    def test_world_count_threshold_uses_pruned_count_and_reports_unpruned_M7_3(self):
+        """Ensure >16,384 unpruned worlds on unobserved inode still run exhaustively."""
+        # Code-point order (M3.3): "hidden" is inode 1, "obs" is inode 2.
+        calls = [{"call": "write", "inode": 1, "offset": 0, "data": _hex(b"X")} for _ in range(16)]
+        log = load_oplog(
+            {
+                "setup": {"dirs": [], "files": {"obs": _hex(b"OK"), "hidden": _hex(b"H")}},
+                "calls": calls,
+            }
+        )
+        res = enumerate_crash_point(log, 16, "relaxed", ["obs"], prune=True)
+        self.assertTrue(res.exhaustive)
+        self.assertEqual(res.search_label, "exhaustive")
+        self.assertEqual(res.world_count, 1)
+        self.assertEqual(res.unpruned_world_count, 2**16)
+        self.assertGreater(res.unpruned_world_count, EXHAUSTIVE_LIMIT)
+
+    def test_max_states_hard_cap_and_extreme_order_M7_3(self):
+        """Ensure max_states caps output strictly and emits extremes in M7.3 order."""
+        calls = [{"call": "create", "path": f"f{i}", "inode": i + 1} for i in range(20)]
+        observes = [f"f{i}" for i in range(20)]
+        log = load_oplog({"setup": {"dirs": [], "files": {}}, "calls": calls})
+
+        res = enumerate_crash_point(log, 20, "relaxed", observes, max_states=3, seed=9)
+        self.assertEqual(res.worlds_checked, 3)
+        self.assertFalse(res.exhaustive)
+        self.assertEqual(res.search_label, f"sampled 3 of {2**20}")
+
+        # Verify exact first 3 relaxed extremes: none, all, unit 0 alone.
+        from blackoutpy.worlds import build_units
+        import random
+
+        free = tuple(build_units(log, 20))
+        relaxed_worlds = list(_sample_relaxed(20, (), free, False, 3, random.Random(9)))
+        self.assertEqual([tuple(op.op_id for op, _ in w.choices) for w in relaxed_worlds], [
+            (),
+            tuple(range(20)),
+            (0,),
+        ])
+
+        # Verify exact first 4 strict extremes: t=0, t=n, t=1, t=n-1.
+        strict_worlds = list(_sample_strict(20, (), free, False, 4, random.Random(9)))
+        self.assertEqual([len(w.choices) for w in strict_worlds], [0, 20, 1, 19])
+
+    def test_lost_ops_never_taint_inodes_M7_8(self):
+        """Ensure a lost W/S on an unobserved inode does not taint it."""
+        # Code-point order (M3.3): "hidden" is inode 1, "obs" is inode 2.
+        log = load_oplog(
+            {
+                "setup": {"dirs": [], "files": {"obs": _hex(b"OK"), "hidden": _hex(b"H")}},
+                "calls": [
+                    {"call": "write", "inode": 1, "offset": 0, "data": _hex(b"A")},
+                    {"call": "fsync", "inode": 1, "fail": True},
+                    {"call": "write", "inode": 1, "offset": 0, "data": _hex(b"B")},
+                ],
+            }
+        )
+        results = enumerate_log(log, "relaxed", ["obs"], prune=True)
+        self.assertEqual(results[1].tainted_inodes, frozenset({1}))
+        self.assertEqual(results[2].tainted_inodes, frozenset())
+        self.assertEqual(results[3].tainted_inodes, frozenset({1}))
+
+    def test_enumerate_worlds_have_canonical_op_id_order(self):
+        """Ensure World.choices yielded by the enumerator are always sorted by op_id."""
+        log = load_oplog(
+            {
+                "setup": {"dirs": ["d1", "d2"], "files": {"d1/s1": _hex(b"AAAA"), "d2/s2": _hex(b"BB")}},
+                "calls": [
+                    {"call": "rename", "src": "d1/s1", "dst": "r0"},
+                    {"call": "mkdir", "path": "d2/m1"},
+                    {"call": "truncate", "inode": 1, "size": 6},
+                    {"call": "rename", "src": "r0", "dst": "d2/s2"},
+                    {"call": "fsyncdir", "path": "d2"},
+                ],
+            }
+        )
+        from blackoutpy.enumerate import _prepare_crash_point
+
+        _, _, effective_count, required, free_tail, _, _ = _prepare_crash_point(
+            log, 5, "relaxed", ["r0", "d2/s2", "d1/s1"],
+            torn=False, has_recovery=False, prune=True, pruner=None, read_observes=None,
+        )
+        _, worlds = _iter_selected_worlds(5, "relaxed", False, required, free_tail, effective_count, 100, 0)
+        for world in worlds:
+            ids = [op.op_id for op, _ in world.choices]
+            self.assertEqual(ids, sorted(ids))
 
 
 if __name__ == "__main__":
