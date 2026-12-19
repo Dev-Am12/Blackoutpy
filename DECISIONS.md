@@ -270,3 +270,31 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Setting `PYTHONIOENCODING` externally or failing on cp1252 consoles: rejected because judges run the command in their default shell environment.
   - Reconfiguring streams at module import time: rejected because importing `blackoutpy.cli` should have no side effects.
 - **Consequences:** `python -m blackoutpy demo` exits cleanly under `PYTHONIOENCODING=cp1252`, and all built-in report text remains ASCII.
+
+## D-30: Differential conformance compares per-step outcomes and final trees with platform-aware exclusions
+
+- **Decision:** `tools/conformance.py` and `tools/conformance_programs.py` run seeded random programs over a fixed namespace (`a`, `b`, `c`, `d/x`, `d/y`, `e/z`, initial dir `d`) against both a temporary directory and `session.activate`, comparing normalized per-step outcomes `("ok", summary)` or `("error", type, errno)` and the full sorted tree `(path, kind, bytes)` after closing all handles. On Windows, steps whose real behavior differs by design (`rename` over existing, `rename`/`replace`/`unlink` of open handles, `fsyncdir`, opening a directory as a file) are excluded and counted; on POSIX all steps run. Diverging programs are shrunk greedily while preserving platform validity (and keeping unexpected divergences from collapsing into known ones).
+- **Context:** The simulated file layer must match real OS semantics for every supported call, and CI tests Linux, macOS, and Windows.
+- **Alternatives rejected:**
+  - Comparing only the final directory tree: rejected because intermediate return values and error types (`UnsupportedOperation` vs `OSError`) would be missed.
+  - Running the Windows-excluded subset on POSIX too: rejected because directory fsync and open-handle unlink/replace are core POSIX crash-safety behaviors that must be checked on Linux and macOS.
+  - Shrinking without checking platform validity: rejected because removing a `close` step on Windows would synthesize an excluded open-handle `replace`/`unlink` divergence.
+- **Consequences:** POSIX CI cells exercise the full step set, Windows still exercises file I/O, namespace ops on closed files, and error semantics, and every reported divergence shrinks to a minimal valid reproducer.
+
+## D-31: Record three Windows CRT quirks as platform-scoped KNOWN_DIVERGENCES
+
+- **Decision:** Keep the simulator POSIX-style and record three verified Windows CRT behaviors in `KNOWN_DIVERGENCES` (scoped strictly to `os.name == "nt"` and matching `errno.EBADF` plus the exact descriptor flags): `win_os_read_zero_on_wronly`, `win_os_write_empty_on_rdonly`, and `win_os_fsync_on_rdonly`. Verify in `tests/test_conformance_quick.py` that each still reproduces on Windows and does not occur on POSIX.
+- **Context:** On Windows, MSVC's `_read(fd, buf, 0)` and `_write(fd, buf, 0)` return `0` without checking access mode, and `_commit(fd)` fails with `EBADF` on `O_RDONLY` descriptors, whereas docs/MODEL.md section 9 specifies a POSIX-style model on every platform.
+- **Alternatives rejected:**
+  - Emulating Windows CRT quirks in `FakeFds`: rejected because the simulator models POSIX semantics identically across platforms (invariant 9 and MODEL.md section 9).
+  - Excluding `os.read(n=0)`, `os.write(b"")`, and `os.fsync` from the generator: rejected because hiding divergences weakens the harness and removes POSIX coverage.
+- **Consequences:** Windows conformance exits `0` while printing every known hit, and any new or POSIX divergence still exits `1`.
+
+## D-32: Raise io.UnsupportedOperation on unbuffered VirtualRaw access-mode mismatches
+
+- **Decision:** In `blackoutpy/rawio.py`, check `self._readable` in `VirtualRaw.readinto` and `self._writable` in `VirtualRaw.write` and `VirtualRaw.truncate`, raising `io.UnsupportedOperation` with CPython's `io.FileIO` messages (`"File not open for reading"` / `"File not open for writing"`).
+- **Context:** Differential conformance caught unbuffered (`buffering=0`) streams raising `OSError(EBADF)` instead of `io.UnsupportedOperation` when read/write/truncate conflicted with the open mode.
+- **Alternatives rejected:**
+  - Listing the mismatch in `KNOWN_DIVERGENCES`: rejected because it was a genuine simulator bug affecting every platform, not a host quirk.
+  - Checking mode in `FakeFds`: rejected because `os.read`/`os.write` legitimately raise `OSError(EBADF)` on bad access modes; only the `io.FileIO`-level wrapper raises `UnsupportedOperation`.
+- **Consequences:** `VirtualRaw` now matches `io.FileIO` on unbuffered mode errors across all platforms, while `FakeFds` keeps POSIX `EBADF` for raw descriptor calls.

@@ -1,0 +1,209 @@
+"""Quick acceptance and control tests for tools/conformance.py."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from blackoutpy import fds as fds_mod
+from blackoutpy import rawio as rawio_mod
+from blackoutpy import vfs as vfs_mod
+from tools import conformance
+from tools import conformance_programs as cp
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+class ConformanceQuickTests(unittest.TestCase):
+    """Acceptance checks A to C for the differential conformance harness."""
+
+    def test_A_quick_40_programs_no_unexpected_divergences(self):
+        """Run 40 seeded programs and require zero unexpected divergences on this host."""
+        summary = conformance.run_conformance(programs=40, seed=20261219)
+        self.assertEqual(summary["programs"], 40)
+        self.assertGreater(summary["steps"], 0)
+        self.assertGreater(summary["outcomes_compared"], 0)
+        self.assertEqual(
+            summary["unexpected_divergences"],
+            [],
+            msg=json.dumps(summary["unexpected_divergences"], indent=2),
+        )
+        self.assertIn("platform", summary)
+        self.assertIn("excluded_steps", summary)
+
+    def test_B_control_open_w_no_truncate_caught(self):
+        """Control: dropping O_TRUNC for 'w' must diverge within 150 programs and shrink <=8."""
+        orig_flags = rawio_mod._flags_for_mode
+
+        def bad_flags(creating, reading, writing, appending, updating=False):
+            flags = orig_flags(creating, reading, writing, appending, updating)
+            if writing and not reading and not appending and not creating:
+                flags &= ~os.O_TRUNC
+            return flags
+
+        with mock.patch.object(rawio_mod, "_flags_for_mode", bad_flags):
+            summary = conformance.run_conformance(
+                programs=150, seed=20261219, stop_on_unexpected=True
+            )
+        self.assertTrue(summary["unexpected_divergences"], msg="missed no-trunc open('w') bug")
+        shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
+        self.assertLessEqual(len(shrunk), 8, msg=f"shrunk program too long: {shrunk}")
+
+    def test_B_control_replace_keeps_source_caught(self):
+        """Control: os.replace keeping src must diverge within 150 programs and shrink <=8."""
+        orig_rename = vfs_mod.Vfs.rename
+
+        def bad_rename(self, src, dst):
+            saved = dict(self._entries)
+            orig_rename(self, src, dst)
+            src_parent, src_name = src.rsplit("/", 1) if "/" in src else ("", src)
+            if (src_parent, src_name) in saved:
+                self._entries[(src_parent, src_name)] = saved[(src_parent, src_name)]
+
+        with mock.patch.object(vfs_mod.Vfs, "rename", bad_rename):
+            summary = conformance.run_conformance(
+                programs=150, seed=20261219, stop_on_unexpected=True
+            )
+        self.assertTrue(summary["unexpected_divergences"], msg="missed replace-keeps-src bug")
+        shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
+        self.assertLessEqual(len(shrunk), 8, msg=f"shrunk program too long: {shrunk}")
+
+    def test_B_control_append_writes_at_position_caught(self):
+        """Control: append writing at cursor instead of EOF must diverge and shrink <=8."""
+        orig_write = fds_mod.FakeFds.write
+
+        def bad_write(self, fd, data):
+            entry = self._get(fd)
+            saved_append = entry.append
+            entry.append = False
+            try:
+                return orig_write(self, fd, data)
+            finally:
+                entry.append = saved_append
+
+        with mock.patch.object(fds_mod.FakeFds, "write", bad_write):
+            summary = conformance.run_conformance(
+                programs=150, seed=20261219, stop_on_unexpected=True
+            )
+        self.assertTrue(summary["unexpected_divergences"], msg="missed append-at-cursor bug")
+        shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
+        self.assertLessEqual(len(shrunk), 8, msg=f"shrunk program too long: {shrunk}")
+
+    def test_B_control_write_past_eof_no_zero_fill_caught(self):
+        """Control: write past EOF without zero-filling must diverge and shrink <=8."""
+        orig_write = vfs_mod.Vfs.write
+
+        def bad_write(self, inode, offset, data):
+            buf = self._require_inode(inode)
+            if offset > len(buf):
+                offset = len(buf)
+            return orig_write(self, inode, offset, data)
+
+        with mock.patch.object(vfs_mod.Vfs, "write", bad_write):
+            summary = conformance.run_conformance(
+                programs=150, seed=20261219, stop_on_unexpected=True
+            )
+        self.assertTrue(summary["unexpected_divergences"], msg="missed no-zero-fill gap bug")
+        shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
+        self.assertLessEqual(len(shrunk), 8, msg=f"shrunk program too long: {shrunk}")
+
+    def test_C_determinism_out_files_byte_identical(self):
+        """Two CLI runs with the same seed must write byte-identical UTF-8 LF JSON files."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out1 = Path(tmp) / "run1.json"
+            out2 = Path(tmp) / "run2.json"
+            cmd1 = [
+                sys.executable, str(REPO_ROOT / "tools" / "conformance.py"),
+                "--programs", "20", "--seed", "12345", "--out", str(out1),
+            ]
+            cmd2 = [
+                sys.executable, str(REPO_ROOT / "tools" / "conformance.py"),
+                "--programs", "20", "--seed", "12345", "--out", str(out2),
+            ]
+            p1 = subprocess.run(cmd1, cwd=str(REPO_ROOT), capture_output=True, check=False)
+            p2 = subprocess.run(cmd2, cwd=str(REPO_ROOT), capture_output=True, check=False)
+            self.assertEqual(p1.returncode, 0, msg=p1.stdout.decode("utf-8", "replace") + p1.stderr.decode("utf-8", "replace"))
+            self.assertEqual(p2.returncode, 0, msg=p2.stdout.decode("utf-8", "replace") + p2.stderr.decode("utf-8", "replace"))
+            raw1 = out1.read_bytes()
+            raw2 = out2.read_bytes()
+            self.assertEqual(raw1, raw2)
+            self.assertNotIn(b"\r", raw1)
+            data = json.loads(raw1.decode("utf-8"))
+            self.assertEqual(data["seed"], 12345)
+            self.assertEqual(data["programs"], 20)
+
+    def test_D_known_divergences_still_exist_on_this_platform(self):
+        """Verify each listed Windows-only known divergence matches the current host."""
+        cases = [
+            (
+                "win_os_read_zero_on_wronly",
+                [
+                    {"op": "os_open", "fd": 0, "path": "a", "flags": ["O_WRONLY", "O_CREAT"]},
+                    {"op": "os_read", "fd": 0, "n": 0},
+                ],
+            ),
+            (
+                "win_os_write_empty_on_rdonly",
+                [
+                    {"op": "os_open", "fd": 0, "path": "a", "flags": ["O_WRONLY", "O_CREAT"]},
+                    {"op": "os_open", "fd": 1, "path": "a", "flags": ["O_RDONLY"]},
+                    {"op": "os_write", "fd": 1, "data": {"hex": ""}},
+                ],
+            ),
+            (
+                "win_os_fsync_on_rdonly",
+                [
+                    {"op": "os_open", "fd": 0, "path": "a", "flags": ["O_WRONLY", "O_CREAT"]},
+                    {"op": "os_open", "fd": 1, "path": "a", "flags": ["O_RDONLY"]},
+                    {"op": "os_fsync", "fd": 1},
+                ],
+            ),
+        ]
+        for expected_name, steps in cases:
+            _, div = cp.compare_program(steps)
+            if os.name == "nt":
+                self.assertIsNotNone(div, msg=f"{expected_name} no longer reproduces on Windows")
+                self.assertEqual(
+                    conformance._match_known(div, steps, os.name),
+                    expected_name,
+                    msg=f"divergence did not match {expected_name}: {div}",
+                )
+            else:
+                self.assertIsNone(div, msg=f"unexpected POSIX divergence for {expected_name}: {div}")
+
+    def test_E_unbuffered_raw_mode_errors_match_fileio(self):
+        """Ensure unbuffered VirtualRaw raises UnsupportedOperation like io.FileIO."""
+        programs = [
+            [
+                {"op": "open", "slot": 0, "path": "a", "mode": "wb", "buffering": 0},
+                {"op": "read", "slot": 0, "n": 4},
+            ],
+            [
+                {"op": "open", "slot": 0, "path": "a", "mode": "ab", "buffering": 0},
+                {"op": "readline", "slot": 0},
+            ],
+            [
+                {"op": "open", "slot": 0, "path": "a", "mode": "wb", "buffering": 0},
+                {"op": "close", "slot": 0},
+                {"op": "open", "slot": 1, "path": "a", "mode": "rb", "buffering": 0},
+                {"op": "write", "slot": 1, "data": {"hex": "41"}},
+            ],
+            [
+                {"op": "open", "slot": 0, "path": "a", "mode": "wb", "buffering": 0},
+                {"op": "close", "slot": 0},
+                {"op": "open", "slot": 1, "path": "a", "mode": "rb", "buffering": 0},
+                {"op": "truncate", "slot": 1, "size": 0},
+            ],
+        ]
+        for steps in programs:
+            _, div = cp.compare_program(steps)
+            self.assertIsNone(div, msg=f"unbuffered mode mismatch: {div}")
+
+
+if __name__ == "__main__":
+    unittest.main()

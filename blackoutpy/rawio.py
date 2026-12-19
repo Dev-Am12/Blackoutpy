@@ -171,6 +171,8 @@ class VirtualRaw(io.RawIOBase):
     def readinto(self, b):
         """Read bytes into writable buffer b and return the byte count read."""
         self._check_closed()
+        if not self._readable:
+            raise io.UnsupportedOperation("File not open for reading")
         view = memoryview(b).cast("B")
         data = self._fds.read(self._fd, len(view))
         count = len(data)
@@ -180,6 +182,8 @@ class VirtualRaw(io.RawIOBase):
     def write(self, b):
         """Write bytes-like object b and return the number of bytes written."""
         self._check_closed()
+        if not self._writable:
+            raise io.UnsupportedOperation("File not open for writing")
         view = memoryview(b).cast("B")
         return self._fds.write(self._fd, bytes(view))
 
@@ -196,6 +200,8 @@ class VirtualRaw(io.RawIOBase):
     def truncate(self, size=None):
         """Truncate the file to size (default current position) and return size."""
         self._check_closed()
+        if not self._writable:
+            raise io.UnsupportedOperation("File not open for writing")
         if size is None:
             size = self._fds.lseek(self._fd, 0, os.SEEK_CUR)
         self._fds.ftruncate(self._fd, size)
