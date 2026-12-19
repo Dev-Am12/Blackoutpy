@@ -24,7 +24,8 @@ _OS_PURE = (
     "get_exec_path", "get_terminal_size", "getcwd", "getcwdb", "getenv",
     "getenvb", "getlogin", "getpid", "getppid", "isatty", "process_cpu_count",
     "sched_param", "stat_result", "statvfs_result", "strerror", "terminal_size",
-    "times", "times_result", "uname_result", "urandom", "waitstatus_to_exitcode",
+    "reload_environ", "times", "times_result", "uname_result", "urandom",
+    "waitstatus_to_exitcode",
 )
 
 _OS_REFUSED = {
@@ -56,6 +57,7 @@ _OS_REFUSED = {
     "getrandom": "use os.urandom(n) instead",
     "grantpt": "pseudo-terminals are not modelled",
     "initgroups": "process identity is not modelled",
+    "lchmod": "modes of symlinks are not modelled; use os.chmod on a regular file path",
     "lchown": "ownership is not modelled",
     "link": "hard links are not modelled; copy or use os.replace",
     "listdrives": "host drive enumeration is not modelled",
@@ -81,6 +83,7 @@ _OS_REFUSED = {
     "ptsname": "pseudo-terminals are not modelled",
     "putenv": "mutating process environment is not modelled",
     "pwritev": "vectored I/O is not modelled; use os.pwrite",
+    "readinto": "use os.read(fd, n) instead of os.readinto",
     "readlink": "symlinks are not modelled; use a regular file path",
     "readv": "vectored I/O is not modelled; use os.read",
     "register_at_fork": "processes are not modelled",
@@ -125,8 +128,9 @@ _OS_REFUSED = {
 _IO_PURE = (
     "BlockingIOError", "BufferedIOBase", "BufferedRWPair", "BufferedRandom",
     "BufferedReader", "BufferedWriter", "BytesIO", "IOBase",
-    "IncrementalNewlineDecoder", "RawIOBase", "StringIO", "TextIOBase",
-    "TextIOWrapper", "UnsupportedOperation", "text_encoding",
+    "GenericAlias", "IncrementalNewlineDecoder", "RawIOBase", "Reader", "StringIO",
+    "TextIOBase",
+    "TextIOWrapper", "UnsupportedOperation", "Writer", "text_encoding",
 )
 
 _IO_REFUSED = {

@@ -52,7 +52,8 @@ def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED, funcs=()
     accepted = {}
     saved = patch.install(vfs, fds, root=root, accepted=accepted)
     saved_temp = tempdir.install(vfs, root=root, seed=seed)
-    saved_sweep = sweep.install(funcs, sweep.build_registry(saved, saved_temp)) if funcs else []
+    registry = sweep.build_registry(saved, saved_temp)
+    saved_sweep = sweep.install_stdlib(registry) + (sweep.install(funcs, registry) if funcs else [])
     prev_errors = begin_error_recording()
     prev_dwb = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
@@ -79,7 +80,7 @@ def _execute_once(workload, dirs, files, root, funcs=()):
     saved = patch.install(vfs, fds, root=root, accepted=accepted)
     saved_temp = tempdir.install(vfs, root=root)
     registry = sweep.build_registry(saved, saved_temp)
-    saved_sweep = sweep.install(all_funcs, registry)
+    saved_sweep = sweep.install_stdlib(registry) + sweep.install(all_funcs, registry)
     prev_errors = begin_error_recording()
     prev_dwb = sys.dont_write_bytecode
     sys.dont_write_bytecode = True

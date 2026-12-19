@@ -421,3 +421,11 @@ Rejected alternatives: matching Linux only (the verdict would depend on the judg
   - Installing the audit hook at module import time: rejected so simply importing `blackoutpy` adds zero global hook overhead.
   - Checking caps after buffer extension: rejected because `bytearray.extend` would already have raised `MemoryError` or exhausted host RAM.
 - **Consequences:** One-level aliases work seamlessly and restore identically; escaped real writes fail with exit code 2 even when swallowed; lazy imports succeed cleanly; huge writes/offsets raise named `UnsupportedCallError`s without allocating memory. Documented residual: CPython emits no audit event for `os.write`, `os.pwrite`, `os.ftruncate`, `os.fsync`, or `os.sync` on a real descriptor opened before a session.
+
+## D-46: Rebind os.scandir captured in glob and pathlib classes, and classify the names found by CI
+
+Context: on Python 3.13 `glob._StringGlobber` (used by `Path.glob` and `Path.rglob`) holds `os.scandir` in a class attribute bound when the module is imported, so the session patch never reached it. The real `os.scandir` ran on the virtual path, failed, and `glob` ignores that error: the answer was an empty list, a silent wrong result. Python 3.14 calls `os.scandir` at call time and is not affected. CI also found names the classification table missed: `os.lchmod`, `os.readinto`, `os.reload_environ`, `io.GenericAlias`, `io.Reader`, `io.Writer` (macOS, Python 3.13 on Windows, Python 3.14 everywhere).
+
+Decision: `sweep.install_stdlib` rebinds, for the duration of a session, class attributes of the classes defined in `glob`, `pathlib` and `pathlib._local` that hold an original replaced function, with the registry the alias sweep already builds; it runs on every session, with or without functions under test. `os.lchmod` and `os.readinto` are REFUSED with an alternative, `os.reload_environ`, `io.GenericAlias`, `io.Reader` and `io.Writer` are PURE.
+
+Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks when the class is renamed); a version check for 3.13 (the dependence is on how the stdlib captures the function, not on the version); leaving `Path.glob` refused (judges use it).

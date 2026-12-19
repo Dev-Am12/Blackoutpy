@@ -175,5 +175,14 @@ class ScandirTests(unittest.TestCase):
         self.assertEqual(rep.exit_code, 0)
 
 
+    def test_D_glob_originals_restored_after_a_session(self):
+        """glob and pathlib class attributes that hold os.scandir are restored after a run."""
+        run_recorded(lambda root: Path(root, "a.tmp").write_text("x", encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as real_dir:
+            Path(real_dir, "kept.tmp").write_text("x", encoding="utf-8")
+            self.assertEqual([p.name for p in Path(real_dir).glob("*.tmp")], ["kept.tmp"])
+            self.assertEqual([p.name for p in Path(real_dir).iterdir()], ["kept.tmp"])
+
+
 if __name__ == "__main__":
     unittest.main()

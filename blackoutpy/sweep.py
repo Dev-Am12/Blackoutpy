@@ -149,6 +149,26 @@ def install(funcs, registry):
     return undo
 
 
+# Stdlib classes that capture os.scandir (and os.path.lexists) in a class attribute when the
+# module is imported (glob and pathlib on Python 3.13), so the session patch never reaches them.
+_STDLIB_CAPTURE_MODULES = ("glob", "pathlib", "pathlib._local")
+
+
+def install_stdlib(registry):
+    """Rebind originals captured in class attributes of glob and pathlib (one level)."""
+    undo = []
+    if not registry:
+        return undo
+    for mod_name in _STDLIB_CAPTURE_MODULES:
+        mod = sys.modules.get(mod_name)
+        if mod is None:
+            continue
+        for val in list(vars(mod).values()):
+            if isinstance(val, type) and getattr(val, "__module__", None) in _STDLIB_CAPTURE_MODULES:
+                _sweep_class(val, registry, undo)
+    return undo
+
+
 def restore(undo):
     """Restore every rebound reference in reverse order."""
     for item in reversed(undo):
