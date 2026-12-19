@@ -1,8 +1,10 @@
 # Judges Guide
 
-Blackoutpy runs Python file-saving code against a virtual disk, enumerates the disk states its stated model allows
-after a power cut, and reports the smallest failing timeline with a replay token. It has zero third-party
-dependencies and never writes to the real disk during exploration.
+Blackoutpy exercises your save function against a simulated disk under a virtual root, enumerates the states its
+stated model allows after a power cut, and reports the smallest failing timeline with a replay token. Calls it models
+are answered from the simulation, calls it does not model are refused by name, and a few direct constructors (for
+example `io.FileIO`) are not intercepted yet and would act on the real system; a tripwire that stops the run is
+planned.
 
 ## Requirements
 

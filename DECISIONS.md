@@ -336,3 +336,21 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Editing `blackoutpy/fds.py` to add a public stat accessor: rejected because `fds.py` is outside the allowed files for this step.
   - Allowing `makedirs` on file-slot names in conformance: rejected because it turns `"a"` into a directory that later Windows file steps cannot exclude via `DIR_NAMES`.
 - **Consequences:** `os.fstat` accurately reports `st_ino` and directory mode without modifying `fds.py`, and POSIX conformance avoids false directory-size mismatches.
+
+## D-37: Zero-byte writes never move a descriptor's position
+
+- **Decision:** In `blackoutpy/fds.py`, `FakeFds.write` updates `entry.position = offset + written` only when `written > 0`, both in append mode and in normal mode.
+- **Context:** Real operating systems return `0` from an empty `O_APPEND` write without moving the file descriptor offset to EOF, whereas `FakeFds.write` unconditionally moved `entry.position` to `offset + 0` (EOF).
+- **Alternatives rejected:**
+  - Special-casing `O_APPEND` only: rejected because zero-byte writes never advance a descriptor position in either mode, and guarding on `written > 0` matches both POSIX and Windows with one condition.
+  - Recording the mismatch in `KNOWN_DIVERGENCES`: rejected because it is a real simulator bug on every platform, not a host quirk.
+- **Consequences:** Empty writes leave descriptor position unchanged everywhere, matching live OS behavior tested in `tests/test_fds.py` and `tests/test_conformance_quick.py`.
+
+## D-38: Disclose unintercepted direct constructors in JUDGES.md and README.md
+
+- **Decision:** Replace the overly broad claim in `JUDGES.md` ("never writes to the real disk during exploration") with an accurate two-sentence summary naming `io.FileIO` as an example not yet intercepted until the planned audit-hook tripwire lands. Add a matching bullet in `README.md` "Not handled" and split the run-on `tempfile`/`shutil`/observation bullet into separate bullets for observation calls, `pathlib`, `tempfile`, and `shutil`. Lock in current behavior with a documented limitation test in `tests/test_session.py`.
+- **Context:** The G1 review caught that a direct `io.FileIO` call inside a checked save bypasses `builtins.open`/`io.open` interception and writes to the real disk.
+- **Alternatives rejected:**
+  - Keeping the broad claim until the tripwire step: rejected because every claim in the public docs must be true of the code today.
+  - Adding the audit-hook tripwire inside this cleanup step: rejected because this step is scoped to cleanup and documentation truth.
+- **Consequences:** Public documentation accurately reflects today's interception boundary, and `tests/test_session.py` explicitly marks the test to invert when the tripwire lands.

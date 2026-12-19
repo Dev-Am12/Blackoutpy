@@ -1,5 +1,6 @@
 """Session tests including Tripwire A (real Python S1..S5 match golden oplogs)."""
 
+import io
 import json
 import os
 from pathlib import Path
@@ -92,6 +93,21 @@ class SessionTests(unittest.TestCase):
         run = run_recorded(work)
         self.assertIn({"call": "ack", "token": "inside"}, run.oplog["calls"])
         self.assertIsNone(ack("after"))
+
+    def test_known_limitation_direct_fileio_escapes_interception(self):
+        """Known limitation until the audit-hook tripwire; invert this test when the tripwire lands."""
+        with tempfile.TemporaryDirectory() as tmp:
+            escaped = os.path.join(tmp, "escaped.bin")
+
+            def work(root):
+                with open(os.path.join(root, "virtual"), "wb") as fh:
+                    fh.write(b"v")
+                with io.FileIO(escaped, "w") as real_fh:
+                    real_fh.write(b"real")
+
+            run_recorded(work)
+            self.assertTrue(os.path.exists(escaped))
+            self.assertEqual(Path(escaped).read_bytes(), b"real")
 
 
 if __name__ == "__main__":

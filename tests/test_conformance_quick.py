@@ -74,6 +74,19 @@ class ConformanceQuickTests(unittest.TestCase):
             steps, _ = cp.generate_program(rng, is_windows=os.name == "nt")
             self.assertFalse(seeks_a_directory(steps), msg=steps)
 
+    def test_H_empty_append_write_preserves_cursor(self):
+        """Empty os.write on O_APPEND leaves SEEK_CUR position unchanged on every platform."""
+        steps = [
+            {"op": "os_open", "fd": 0, "path": "a", "flags": ["O_RDWR", "O_CREAT", "O_APPEND"]},
+            {"op": "open", "slot": 0, "path": "a", "mode": "wb", "buffering": -1},
+            {"op": "write", "slot": 0, "data": {"hex": "41424344454647"}},
+            {"op": "close", "slot": 0},
+            {"op": "os_write", "fd": 0, "data": {"hex": ""}},
+            {"op": "os_lseek", "fd": 0, "pos": 0, "whence": os.SEEK_CUR},
+        ]
+        _, divergence = cp.compare_program(steps)
+        self.assertIsNone(divergence, msg=divergence)
+
     def test_B_control_open_w_no_truncate_caught(self):
         """Control: dropping O_TRUNC for 'w' must diverge within 150 programs and shrink <=8."""
         orig_flags = rawio_mod._flags_for_mode

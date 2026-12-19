@@ -213,7 +213,8 @@ class FakeFds:
             raise _os_error(errno.EBADF)
         offset = self._vfs.size(entry.inode) if entry.append else entry.position
         written = self._vfs.write(entry.inode, offset, data)
-        entry.position = offset + written
+        if written > 0:
+            entry.position = offset + written
         return written
 
     def lseek(self, fd, pos, whence):

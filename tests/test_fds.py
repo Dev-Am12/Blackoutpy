@@ -2,6 +2,7 @@
 
 import errno
 import os
+import tempfile
 import unittest
 
 from blackoutpy import model
@@ -222,6 +223,51 @@ class FakeFdsTests(unittest.TestCase):
         self.assertEqual(fds.read(fd_other, 10), b"AABBBCCD")
         fds.close(fd_app)
         fds.close(fd_other)
+        model.load_oplog(vfs.oplog())
+
+    def test_empty_append_write_leaves_position_unchanged_like_real_os(self):
+        """Empty write on O_APPEND leaves fd position unchanged; 1-byte write advances like OS."""
+        flags = (
+            os.O_RDWR
+            | os.O_CREAT
+            | os.O_APPEND
+            | getattr(os, "O_BINARY", 0)
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            real_path = os.path.join(tmp, "f")
+            real_fd = os.open(real_path, flags)
+            vfs = Vfs(files={})
+            fds = FakeFds(vfs)
+            fake_fd = fds.open_path("f", flags)
+            try:
+                # Seed content through separate writers so both fds stay at position 0.
+                with open(real_path, "wb") as fh:
+                    fh.write(b"abcdef")
+                other_fd = fds.open_path("f", os.O_WRONLY)
+                fds.write(other_fd, b"abcdef")
+                fds.close(other_fd)
+
+                real_pos_before = os.lseek(real_fd, 2, os.SEEK_SET)
+                fake_pos_before = fds.lseek(fake_fd, 2, os.SEEK_SET)
+                self.assertEqual(fake_pos_before, real_pos_before)
+
+                real_ret_empty = os.write(real_fd, b"")
+                fake_ret_empty = fds.write(fake_fd, b"")
+                real_pos_empty = os.lseek(real_fd, 0, os.SEEK_CUR)
+                fake_pos_empty = fds.lseek(fake_fd, 0, os.SEEK_CUR)
+                self.assertEqual(fake_ret_empty, real_ret_empty)
+                self.assertEqual(fake_pos_empty, real_pos_empty)
+
+                # Twin: a 1-byte append write moves both descriptors identically.
+                real_ret_one = os.write(real_fd, b"Z")
+                fake_ret_one = fds.write(fake_fd, b"Z")
+                real_pos_one = os.lseek(real_fd, 0, os.SEEK_CUR)
+                fake_pos_one = fds.lseek(fake_fd, 0, os.SEEK_CUR)
+                self.assertEqual(fake_ret_one, real_ret_one)
+                self.assertEqual(fake_pos_one, real_pos_one)
+            finally:
+                os.close(real_fd)
+                fds.close(fake_fd)
         model.load_oplog(vfs.oplog())
 
 
