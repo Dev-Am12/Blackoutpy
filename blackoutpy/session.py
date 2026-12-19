@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import json
 import os
 
-from blackoutpy import patch
+from blackoutpy import patch, tempdir
 from blackoutpy.errors import (
     BlackoutpyError,
     NondeterminismError,
@@ -43,11 +43,12 @@ def ack(token):
 
 
 @contextmanager
-def activate(vfs, root=VIRTUAL_ROOT):
+def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED):
     """Install interception for vfs under root and always restore on exit."""
     global _CURRENT_VFS
     fds = FakeFds(vfs)
     saved = patch.install(vfs, fds, root=root)
+    saved_temp = tempdir.install(vfs, root=root, seed=seed)
     prev_errors = begin_error_recording()
     prev = _CURRENT_VFS
     _CURRENT_VFS = vfs
@@ -56,6 +57,7 @@ def activate(vfs, root=VIRTUAL_ROOT):
     finally:
         end_error_recording(prev_errors)
         _CURRENT_VFS = prev
+        tempdir.restore(saved_temp)
         patch.restore(saved)
 
 

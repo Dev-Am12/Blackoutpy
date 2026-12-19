@@ -108,9 +108,14 @@ Verdicts:
   `os.path.getsize`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`, `os.access`, and `os.makedirs` are modelled
   against the volatile virtual disk; `os.scandir`, `os.walk`, `os.utime`, `os.chmod`, `os.chown`, `os.readlink`,
   and `os.path.getmtime`/`getatime`/`getctime` are refused.
-- `pathlib`: `Path.exists`, `is_file`, `is_dir`, `stat`, and `mkdir(parents=True, exist_ok=True)` follow the modelled
-  calls; `Path.iterdir` works where it calls `os.listdir` and refuses via `os.scandir` where it uses `scandir`.
-- `tempfile`: `tempfile.NamedTemporaryFile` and `tempfile.mkstemp` still fail with `NondeterminismError`.
+- `pathlib`: `write_text`, `write_bytes`, `read_text`, `read_bytes`, `open`, `rename`, `replace`, `unlink`
+  (including `missing_ok`), `mkdir` (`parents`, `exist_ok`), `exists`, `is_file`, `is_dir`, `resolve(strict=False)`,
+  and `touch(exist_ok=False)` work over the virtual disk; `touch(exist_ok=True)` (the default) calls `os.utime` and
+  is refused loudly; `iterdir` works where it calls `os.listdir` and refuses via `os.scandir` where it uses
+  `scandir`.
+- `tempfile`: `mkstemp`, `mkdtemp`, `NamedTemporaryFile` (`delete=True` unlinks on close through patched
+  `os.unlink`; `delete=False` does not), and `gettempdir` work with deterministic names and a lazy durable
+  `<root>/tmp` directory; `TemporaryFile` and `TemporaryDirectory` cleanup (`shutil.rmtree`) are refused by name.
 - `shutil`: plain `shutil.copyfile` and `shutil.move` work on Windows where `os.sendfile` and `os.copy_file_range`
   are absent, while `shutil.copyfile` on POSIX is refused because it calls `os.sendfile`.
 - `fsync` failure (`EIO`) is not injected yet during `run_recorded` or CLI runs.
