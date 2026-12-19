@@ -32,6 +32,7 @@ Non-goals: it is not a real-disk or kernel tester; it does not model threads, mm
 ## 4. How to work on a task
 
 - Do only the step in the task prompt: one behaviour change.
+- **Environment.** Run every Python command through the project's virtual environment (`.venv`) and install nothing. Do not run docker or any other container tool. Do not use the network unless the task says so.
 - **Red first.** Write or adjust the acceptance test, watch it fail for the right reason, then implement.
 - Run the quick tier before reporting: `python -m unittest discover -s tests`. State exactly what you ran and the result. If you could not run something (another OS, another Python), say so.
 - **Never weaken, skip, delete or mark as expected-failure a test to make it pass.** If a test is wrong, say why and fix it in a clearly labelled change.
@@ -42,11 +43,13 @@ Non-goals: it is not a real-disk or kernel tester; it does not model threads, mm
 - Comments explain why, not what. Public functions get a short docstring.
 - Tests use `unittest` only, are deterministic (seeded), use no network and no wall clock, and each has a one-line purpose. Hostile cases are files in `hostile/` with their expected messages. Every refusal case has an allowed twin.
 - Numbers in documentation come from scripts in `tools/` and committed output in `evidence/`; never type a measured number by hand.
+- **DECISIONS.md.** Every task that makes a judgment call (a choice between alternatives, a reading of an ambiguous rule, a deviation from the task text) adds an entry to `DECISIONS.md` in its template format, with the rejected alternatives. If the task made none, the report says `DECISIONS: none needed because ...`.
 
 ## 5. Git rules
 
 - One branch: `main`. Pull before editing. Small commits that each pass the quick tier. Commit message: `area: what and why` in the imperative.
 - No force-push, no history rewriting, no unmerged branches.
+- Commit only when the task says so. Otherwise stage nothing and leave the working tree as it is; either way the report gives a suggested commit title.
 - Commit only the files your task changed. No caches, generated junk or large binaries. Evidence files come only from the tool that generates them.
 - Text files use LF line endings (see `.gitattributes`).
 
@@ -63,7 +66,9 @@ ASSUMPTIONS:     every assumption you made
 SURPRISES:       anything unexpected, including things that look like bugs elsewhere
 TESTS RUN:       exact command and result, per OS and Python you could run
 FILES CHANGED:   list
-OPEN QUESTIONS:  anything the reviewer must decide
+DECISIONS:       the DECISIONS.md entries you added, or why none were needed
+COMMIT TITLE:    suggested commit title (area: what and why, imperative), ready to paste
+OPEN QUESTIONS:  anything the reviewer must decide, including every place the specification was ambiguous
 ```
 Keep it honest and short. Mark anything you did not verify as unverified.
 

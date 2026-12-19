@@ -49,6 +49,10 @@ An operation log is a JSON object:
 - **M3.1** Paths are relative to the root, use `/` as separator, have no leading or trailing `/`, and contain no `.` or `..` components. The root directory has the path `""`. The directory part of `a/b/c` is `a/b`; the name is `c`. The directory part of `c` is `""`.
 - **M3.2** Binary data is `{"hex": "..."}` (lowercase or uppercase hex, even length, possibly empty).
 - **M3.3** `setup.dirs` lists directories that exist durably, every parent before its children. `setup.files` maps paths to contents that exist durably. Every file's directory must be `""` or listed. Setup files get inode ids `1, 2, 3, ...` in ascending order of path (code-point order of the path string). `create` calls must use ids larger than the number of setup files and not used before.
+- **M3.17** `setup` and `calls` must both be present; `setup` holds `dirs` and `files`, each of which may be empty. Unknown keys anywhere are an input error. An operation log that breaks any rule of this section is an **input error**: implementations reject it with a message that names the call index. (The reference enumerator is allowed to be lenient on malformed input; the diff harness only feeds it well-formed operation-log files.)
+- **M3.18** The root path `""` is valid only as the path of `fsyncdir` and in a listing item. It is never a file path, never listed in `setup.dirs`, and never the path of `create`, `mkdir`, `unlink`, `rmdir` or either path of `rename`.
+- **M3.19** The parent directory of every path that is created, made or renamed to must exist in the volatile state. `fsyncdir` takes the root or an existing directory.
+- **M3.20** `write` and `truncate` are legal on an inode whose last name was removed. `ack` tokens are non-empty strings. `fail` is a JSON boolean; when absent it is false.
 
 ### 3.2 Calls
 
@@ -79,7 +83,7 @@ Every call is translated, in order, into zero or more micro-operations. Each mic
 ### 3.4 Translation rules
 
 - **M3.4** `create` emits `L(dir, name, file inode)`. `mkdir` emits `L(dir, name, directory)`. `unlink` and `rmdir` emit `U(dir, name)`.
-- **M3.5** `rename(src, dst)` emits `U(dir(src), name(src))` followed by `L(dir(dst), name(dst), the file)` as one **atomic group**. Replacing an existing `dst` is part of the `L`; the replaced file simply loses that name.
+- **M3.5** `rename(src, dst)` emits `U(dir(src), name(src))` followed by `L(dir(dst), name(dst), the file)` as one **atomic group**. Replacing an existing `dst` is part of the `L`; the replaced file simply loses that name. A rename with `src == dst` is legal and translates the same way; its net effect is nothing.
 - **M3.6** `write` with empty `data` emits nothing. Otherwise it emits `W`; and if `offset + len(data)` is larger than the file's current **volatile** size it then emits `S(inode, offset + len(data))`. Bytes between the old size and `offset` read as zeros.
 - **M3.7** `truncate` emits `S(inode, size)`.
 - **M3.8** `fsync`, `fdatasync`, `fsyncdir` and `ack` emit no micro-operation.
@@ -90,7 +94,7 @@ A **state** is a table `(dir, name) -> file inode | directory` plus, for each in
 
 A set of micro-operations is applied to a state **in emission order**:
 
-- **M3.9** `L` sets the table entry. If the inode has no data yet it starts with `data = b""` and `size = 0`.
+- **M3.9** `L` sets the table entry. An inode that has no state yet when an `L`, `W` or `S` is applied starts with `data = b""` and `size = 0` (a world can persist a size change or a write of a file whose creation did not persist).
 - **M3.10** `U` removes the table entry if present. It never touches inodes.
 - **M3.11** `W` overwrites `data[offset : offset + len(bytes)]`, first padding `data` with zero bytes if it is shorter than `offset`. It does not change `size`.
 - **M3.12** `S(size)` first cuts `data` to `size` bytes if `data` is longer, then sets `size`. Cut bytes do not come back: growing a file later reads zeros, not the old bytes.
@@ -158,7 +162,7 @@ At crash point 3 (after the rename), strict has worlds `t = 0 .. 4`; `d/settings
 
 ### 7.2 Exhaustive and sampled
 
-- **M7.3** A crash point is searched **exhaustively** when its world count is at most **16,384**. Otherwise it is **sampled**: the extremes (nothing optional persisted; everything persisted; each free unit persisted alone; each free unit missing while all others persist) plus seeded random choices, up to `max-states` worlds.
+- **M7.3** A crash point is searched **exhaustively** when its world count is at most **16,384**. Otherwise it is **sampled**: the extremes (nothing optional persisted; everything persisted; each free unit persisted alone; each free unit missing while all others persist) plus seeded random choices, up to `max-states` worlds. The world count compared with 16,384 is the number of worlds actually enumerated, that is **after pruning** (M7.9 makes that sound); reports also give the unpruned count. For strict the extremes are the smallest and the largest allowed `t` and their neighbours. `max-states` is a hard cap: if it is smaller than the number of extremes, only the first `max-states` extremes, in the order listed here, are used.
 - **M7.4** A run is exhaustive only if every crash point was exhaustive. Reports always say which crash points were sampled, with the counts.
 - **M7.5** Worlds with equal observed images may be collapsed (deduplicated by a hash of the image). This is an optimisation and never changes a verdict.
 - **M7.6** Write coalescing is not used: merging writes would remove worlds that the relaxed model allows.
@@ -171,7 +175,7 @@ At crash point 3 (after the rename), strict has worlds `t = 0 .. 4`; `d/settings
 
 Pruning is an optimisation. It may skip choices that cannot change any observed image.
 
-- **M7.8** For a crash point `k`, let `R(k)` be the set of inodes that can be reached from an observed file item: every setup file whose path is an observed file item, and the target of every `L` emitted by calls below `k` whose path (`dir/name`) is an observed file item. A `W` or `S` on an inode outside `R(k)` is **prunable** at `k`. No `L` or `U` is ever prunable. An inode with a pruned micro-operation is **tainted** at `k`.
+- **M7.8** For a crash point `k`, let `R(k)` be the set of inodes that can be reached from an observed file item: every setup file whose path is an observed file item, and the target of every `L` emitted by calls below `k` whose path (`dir/name`) is an observed file item. A `W` or `S` on an inode outside `R(k)` is **prunable** at `k`. No `L` or `U` is ever prunable. An inode with a pruned micro-operation is **tainted** at `k`. A micro-operation that is already lost (section 6) is never a candidate and taints nothing.
 - **M7.9 Requirement P.** For every log, every crash point, every model and torn setting, the **set of observed images** computed with pruning equals the set computed without pruning. Forced and lost classification and the strict prefix order are always computed on the full micro-operation list; pruning only removes choices.
 - **M7.10 Why it holds.** The only ways to see the bytes of an inode are through a file item that resolves to it, and names are bound to inodes only by the setup and by `L` operations (there are no hard links or symlinks in the model). An inode outside `R(k)` is therefore bound to no observed name in any world of `W(k)`, so its data and size operations cannot change an image. Link, unlink and directory operations decide which inode a name resolves to and are never pruned.
 - **M7.11** Pruning is off when a recovery step is configured or when `O` is not known.
@@ -199,10 +203,12 @@ A **checker** judges one observed image and the acknowledged tokens. It yields t
 - **M8.3** A property that passes in a sampled search is reported as `NO FAILURE FOUND in N sampled worlds (not a proof)`. It is never `SAFE`.
 - **M8.4** Because strict worlds are a subset of relaxed worlds, a property that fails under strict fails under relaxed.
 - **M8.5** The verdict is a statement about the model, the inputs and the observed names; it is not a statement about any real disk.
+- **M8.6** With the torn option on, `strict` and `relaxed` in M8.2 mean strict-with-torn and relaxed-with-torn. The same saver can therefore read `SAFE` with torn off and `DEPENDS ON FILESYSTEM` with torn on: a torn append is visible only if its size change persists before its data, which strict forbids and relaxed allows (the S6 row).
+- **M8.7** A failing world found by a sampled search proves failure, so a failure is reported as `UNSAFE` (or `UNSAFE under relaxed` when only relaxed ran), marked as found by sampling. If strict only passed a sampled search and relaxed fails, the report says `fails under relaxed; no failure found under strict in N sampled worlds (not a proof)`.
 
 ### 8.3 Gallery checkers (used by `tests/golden_verdicts.json`)
 
-Each entry of the file holds an operation log, the observed item list, a checker, and the expected verdicts.
+Each entry of the file holds an operation log, the observed item list, a checker, and the expected verdicts. For each property the expected block has `strict`, `relaxed`, `strict_torn` and `relaxed_torn` (a model name with `_torn` means that model with the torn option on), plus `verdict` (M8.2 over strict and relaxed) and `verdict_torn` (M8.2 over the two torn columns, M8.6).
 
 - **`replace`** (`old`, `new`, `target`). The image of the target must be present. A: the image equals `old` or `new`. D: if `new` was acknowledged (token `"new"`), the image equals `new`.
 - **`log6`** and **`log7`** (`target`, `records` = `[r0, r1]`). The image of the target is parsed into records and A holds iff the record list equals `[r0]` or `[r0, r1]`; D holds iff, once the token `"new"` is acknowledged, it equals `[r0, r1]`. An absent file parses as the empty list.
@@ -214,7 +220,7 @@ Each entry of the file holds an operation log, the observed item list, a checker
 
 ### 8.4 Gallery summary
 
-The expected verdicts in `tests/golden_verdicts.json` are authoritative. Each row has a source (the external bug class it reproduces) and was walked by hand against sections 3 to 6. Two rows exist to prove an option matters: S6 passes every model unless the torn option is on, and S9 is unsafe only because of the fsync-failure rule.
+The expected verdicts in `tests/golden_verdicts.json` are authoritative. Each row has a source (the external bug class it reproduces) and was walked by hand against sections 3 to 6. Two rows exist to prove an option matters: S6 passes every model unless the torn option is on (then it reads `DEPENDS ON FILESYSTEM`), and S9 is unsafe only because of the fsync-failure rule.
 
 ## 9. Platform notes
 

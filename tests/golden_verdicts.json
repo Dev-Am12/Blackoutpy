@@ -1,6 +1,6 @@
 {
  "schema": "blackoutpy-golden-1",
- "note": "Data, not code. Op-log format and rules: docs/MODEL.md sections 3 to 8. Columns: A = atomicity, D = durability. Verdicts are per model; 'relaxed_torn' means relaxed with the torn option on.",
+ "note": "Data, not code. Op-log format and rules: docs/MODEL.md sections 3 to 8. A = atomicity, D = durability. Per-model fields name the model; 'strict_torn' and 'relaxed_torn' mean that model with the torn option on. 'verdict' combines strict and relaxed (M8.2); 'verdict_torn' combines strict_torn and relaxed_torn.",
  "savers": [
   {
    "id": "S1",
@@ -54,13 +54,18 @@
     "atomicity": {
      "strict": "UNSAFE",
      "relaxed": "UNSAFE",
+     "strict_torn": "UNSAFE",
      "relaxed_torn": "UNSAFE",
-     "verdict": "UNSAFE"
+     "verdict": "UNSAFE",
+     "verdict_torn": "UNSAFE"
     },
     "durability": {
      "strict": "UNSAFE",
      "relaxed": "UNSAFE",
-     "verdict": "UNSAFE"
+     "strict_torn": "UNSAFE",
+     "relaxed_torn": "UNSAFE",
+     "verdict": "UNSAFE",
+     "verdict_torn": "UNSAFE"
     }
    }
   },
@@ -116,13 +121,18 @@
     "atomicity": {
      "strict": "UNSAFE",
      "relaxed": "UNSAFE",
+     "strict_torn": "UNSAFE",
      "relaxed_torn": "UNSAFE",
-     "verdict": "UNSAFE"
+     "verdict": "UNSAFE",
+     "verdict_torn": "UNSAFE"
     },
     "durability": {
      "strict": "UNSAFE",
      "relaxed": "UNSAFE",
-     "verdict": "UNSAFE"
+     "strict_torn": "UNSAFE",
+     "relaxed_torn": "UNSAFE",
+     "verdict": "UNSAFE",
+     "verdict_torn": "UNSAFE"
     }
    }
   },
@@ -183,13 +193,18 @@
     "atomicity": {
      "strict": "SAFE",
      "relaxed": "UNSAFE",
+     "strict_torn": "SAFE",
      "relaxed_torn": "UNSAFE",
-     "verdict": "DEPENDS ON FILESYSTEM"
+     "verdict": "DEPENDS ON FILESYSTEM",
+     "verdict_torn": "DEPENDS ON FILESYSTEM"
     },
     "durability": {
      "strict": "UNSAFE",
      "relaxed": "UNSAFE",
-     "verdict": "UNSAFE"
+     "strict_torn": "UNSAFE",
+     "relaxed_torn": "UNSAFE",
+     "verdict": "UNSAFE",
+     "verdict_torn": "UNSAFE"
     }
    }
   },
@@ -254,13 +269,18 @@
     "atomicity": {
      "strict": "SAFE",
      "relaxed": "SAFE",
+     "strict_torn": "SAFE",
      "relaxed_torn": "SAFE",
-     "verdict": "SAFE"
+     "verdict": "SAFE",
+     "verdict_torn": "SAFE"
     },
     "durability": {
      "strict": "UNSAFE",
      "relaxed": "UNSAFE",
-     "verdict": "UNSAFE"
+     "strict_torn": "UNSAFE",
+     "relaxed_torn": "UNSAFE",
+     "verdict": "UNSAFE",
+     "verdict_torn": "UNSAFE"
     }
    }
   },
@@ -329,13 +349,18 @@
     "atomicity": {
      "strict": "SAFE",
      "relaxed": "SAFE",
+     "strict_torn": "SAFE",
      "relaxed_torn": "SAFE",
-     "verdict": "SAFE"
+     "verdict": "SAFE",
+     "verdict_torn": "SAFE"
     },
     "durability": {
      "strict": "SAFE",
      "relaxed": "SAFE",
-     "verdict": "SAFE"
+     "strict_torn": "SAFE",
+     "relaxed_torn": "SAFE",
+     "verdict": "SAFE",
+     "verdict_torn": "SAFE"
     }
    }
   },
@@ -392,13 +417,18 @@
     "atomicity": {
      "strict": "SAFE",
      "relaxed": "SAFE",
+     "strict_torn": "SAFE",
      "relaxed_torn": "UNSAFE",
-     "verdict": "SAFE"
+     "verdict": "SAFE",
+     "verdict_torn": "DEPENDS ON FILESYSTEM"
     },
     "durability": {
      "strict": "SAFE",
      "relaxed": "SAFE",
-     "verdict": "SAFE"
+     "strict_torn": "SAFE",
+     "relaxed_torn": "SAFE",
+     "verdict": "SAFE",
+     "verdict_torn": "SAFE"
     }
    }
   },
@@ -455,13 +485,18 @@
     "atomicity": {
      "strict": "SAFE",
      "relaxed": "SAFE",
+     "strict_torn": "SAFE",
      "relaxed_torn": "SAFE",
-     "verdict": "SAFE"
+     "verdict": "SAFE",
+     "verdict_torn": "SAFE"
     },
     "durability": {
      "strict": "SAFE",
      "relaxed": "SAFE",
-     "verdict": "SAFE"
+     "strict_torn": "SAFE",
+     "relaxed_torn": "SAFE",
+     "verdict": "SAFE",
+     "verdict_torn": "SAFE"
     }
    }
   },
@@ -518,13 +553,18 @@
     "atomicity": {
      "strict": "SAFE",
      "relaxed": "SAFE",
+     "strict_torn": "SAFE",
      "relaxed_torn": "SAFE",
-     "verdict": "SAFE"
+     "verdict": "SAFE",
+     "verdict_torn": "SAFE"
     },
     "durability": {
      "strict": "UNSAFE",
      "relaxed": "UNSAFE",
-     "verdict": "UNSAFE"
+     "strict_torn": "UNSAFE",
+     "relaxed_torn": "UNSAFE",
+     "verdict": "UNSAFE",
+     "verdict_torn": "UNSAFE"
     }
    }
   },
@@ -598,13 +638,18 @@
     "atomicity": {
      "strict": "UNSAFE",
      "relaxed": "UNSAFE",
+     "strict_torn": "UNSAFE",
      "relaxed_torn": "UNSAFE",
-     "verdict": "UNSAFE"
+     "verdict": "UNSAFE",
+     "verdict_torn": "UNSAFE"
     },
     "durability": {
      "strict": "UNSAFE",
      "relaxed": "UNSAFE",
-     "verdict": "UNSAFE"
+     "strict_torn": "UNSAFE",
+     "relaxed_torn": "UNSAFE",
+     "verdict": "UNSAFE",
+     "verdict_torn": "UNSAFE"
     }
    }
   }
