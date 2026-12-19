@@ -344,3 +344,60 @@ def build_read_replacements(vfs, fds, root, orig, map_path):
         ),
         "os.path.getsize": _make_getsize_fn(vfs, root, map_path, orig["os.path.getsize"]),
     }
+
+
+def _bump_accepted(accepted, name):
+    accepted[name] = accepted.get(name, 0) + 1
+
+
+def _extract_fd(fd_or_obj):
+    if _is_int_fd(fd_or_obj):
+        return fd_or_obj
+    fileno = getattr(fd_or_obj, "fileno", None)
+    if callable(fileno):
+        return fileno()
+    return None
+
+
+def build_accepted_replacements(vfs, fds, root, map_path, accepted):
+    """Build no-op replacements for the fixed ACCEPTED, NOT MODELLED calls."""
+    def _make_path_accepted(call_name, key):
+        def _fn(path, *args, dir_fd=None, follow_symlinks=True, **kwargs):
+            del args, follow_symlinks, kwargs
+            if dir_fd is not None:
+                _reject_arg(call_name, "dir_fd")
+            if _is_int_fd(path):
+                if not fds.is_fake(path):
+                    _reject_outside(path, root)
+                fds._get(path)  # noqa: SLF001
+                _bump_accepted(accepted, key)
+                return None
+            rel = map_path(path, root)
+            if rel is None:
+                _reject_outside(path, root)
+            _resolve_entry(vfs, rel, os.fspath(path))
+            _bump_accepted(accepted, key)
+            return None
+
+        return _fn
+
+    def _make_fd_accepted(call_name, key):
+        def _fn(fd_or_obj, *_args, **_kwargs):
+            fd_int = _extract_fd(fd_or_obj)
+            if fd_int is None or not fds.is_fake(fd_int):
+                raise_tool_error(UnsupportedCallError(
+                    f"`{call_name}` on a real descriptor is not allowed inside a checked save"
+                ))
+            fds._get(fd_int)  # noqa: SLF001
+            _bump_accepted(accepted, key)
+            return None
+
+        return _fn
+
+    return {
+        "os.chmod": _make_path_accepted("os.chmod", "chmod"),
+        "os.fchmod": _make_fd_accepted("os.fchmod", "fchmod"),
+        "os.utime": _make_path_accepted("os.utime", "utime"),
+        "fcntl.flock": _make_fd_accepted("fcntl.flock", "flock"),
+        "fcntl.lockf": _make_fd_accepted("fcntl.lockf", "lockf"),
+    }

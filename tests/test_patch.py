@@ -1,6 +1,7 @@
 """Tests for thin os/open interception, refusals, restoration, fds, and path mapping."""
 
 import builtins
+import importlib
 import io
 import ntpath
 import os
@@ -16,7 +17,7 @@ from blackoutpy.vfs import Vfs
 
 def _resolve_dotted(name):
     parts = name.split(".")
-    obj = {"builtins": builtins, "io": io, "os": os}[parts[0]]
+    obj = importlib.import_module(parts[0])
     for part in parts[1:]:
         obj = getattr(obj, part)
     return obj
@@ -40,21 +41,13 @@ class PatchTests(unittest.TestCase):
                 for name in sorted(REFUSED):
                     with self.subTest(refused=name):
                         fn = _resolve_dotted(name)
+                        # Verify marker before calling so process-ending calls can never execute.
+                        self.assertTrue(
+                            getattr(fn, "__blackoutpy_refused__", False),
+                            msg=f"{name} lacks __blackoutpy_refused__ marker",
+                        )
                         with self.assertRaises(UnsupportedCallError) as ctx:
-                            if name in ("os.link", "os.symlink"):
-                                fn(in_root, in_root_new)
-                            elif name == "os.sync":
-                                fn()
-                            elif name in ("os.path.getmtime", "os.path.getatime",
-                                          "os.path.getctime", "os.utime", "os.readlink",
-                                          "os.fwalk"):
-                                fn(in_root)
-                            elif name == "os.chmod":
-                                fn(in_root, 0o644)
-                            elif name == "os.chown":
-                                fn(in_root, 0, 0)
-                            else:
-                                fn(2**30, 2**30, 0, 1)
+                            fn()
                         self.assertIn(name, str(ctx.exception))
                         # Allowed twin: ordinary open for writing inside root works.
                         with open(in_root_new, "wb") as f:

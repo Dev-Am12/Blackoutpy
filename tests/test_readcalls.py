@@ -209,8 +209,6 @@ class ReadCallsTests(unittest.TestCase):
             "os.path.getmtime",
             "os.path.getatime",
             "os.path.getctime",
-            "os.utime",
-            "os.chmod",
             "os.readlink",
         )
         if hasattr(os, "chown"):
@@ -233,16 +231,17 @@ class ReadCallsTests(unittest.TestCase):
                 for name in refused_expected:
                     with self.subTest(refused=name):
                         self.assertIn(name, REFUSED)
-                        self.assertIn(name, PATCHED_NAMES)
                         fn = _resolve_dotted(name)
+                        self.assertTrue(getattr(fn, "__blackoutpy_refused__", False))
                         with self.assertRaises(UnsupportedCallError) as ctx:
                             if name == "os.chown":
                                 fn(f, 0, 0)
-                            elif name == "os.chmod":
-                                fn(f, 0o644)
                             else:
                                 fn(f)
                         self.assertIn(name, str(ctx.exception))
+                # Accepted (not modelled): os.chmod and os.utime run as no-ops.
+                os.chmod(f, 0o600)
+                os.utime(f, None)
                 # Allowed twins: os.listdir, os.scandir, os.walk, and Path.iterdir work.
                 self.assertEqual(os.listdir(d), ["f"])
                 with os.scandir(d) as it:

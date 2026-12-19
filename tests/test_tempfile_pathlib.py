@@ -259,13 +259,15 @@ class TempfilePathlibTests(unittest.TestCase):
 
         run_recorded(iterdir_work, dirs=("data", "data/nested"))
 
-        # touch(exist_ok=True) calls os.utime first and is refused loudly by name.
+        # touch(exist_ok=True) works now that os.utime is accepted (not modelled).
         def touch_exist_ok(root):
-            (Path(root) / "data" / "t").touch(exist_ok=True)
+            target = Path(root) / "data" / "t"
+            target.touch(exist_ok=True)
+            self.assertTrue(target.exists())
+            target.touch(exist_ok=True)
 
-        with self.assertRaises(UnsupportedCallError) as ctx_t:
-            run_recorded(touch_exist_ok, dirs=("data",))
-        self.assertIn("os.utime", str(ctx_t.exception))
+        run_touch = run_recorded(touch_exist_ok, dirs=("data",))
+        self.assertEqual(run_touch.accepted.get("utime"), 1)
 
 
     def test_G_named_temporary_file_supports_iteration(self):

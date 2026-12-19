@@ -228,11 +228,18 @@ def build_saver_report(save_name, params_text, order, order_source, loader_name,
             f"settings:   buffer size {VIRTUAL_BUFFER_SIZE} bytes | seed {result.seed} | "
             f"python {platform.python_version()} | platform {os.name}"
         ),
+    ]
+    if result.recorded.accepted:
+        items = ", ".join(
+            f"{name} x{count}" for name, count in sorted(result.recorded.accepted.items())
+        )
+        lines.append(f"accepted:   {items} (run, not modelled)")
+    lines.extend([
         f"search:     {_format_search_line(result)}",
         "",
         f"ATOMICITY   {result.verdicts['ATOMICITY'].text}",
         f"DURABILITY  {result.verdicts['DURABILITY'].text}",
-    ]
+    ])
 
     snapshots = _inode_paths_per_call(result.log)
     failing_details = {}

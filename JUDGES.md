@@ -1,10 +1,9 @@
 # Judges Guide
 
 Blackoutpy exercises your save function against a simulated disk under a virtual root, enumerates the states its
-stated model allows after a power cut, and reports the smallest failing timeline with a replay token. Calls it models
-are answered from the simulation, calls it does not model are refused by name, and a few direct constructors (for
-example `io.FileIO`) are not intercepted yet and would act on the real system; a tripwire that stops the run is
-planned.
+stated model allows after a power cut, and reports the smallest failing timeline with a replay token. Every public
+callable in `os`, `posix`/`nt`, `io`, and `fcntl` is classified (modelled, pure, accepted-not-modelled, or refused
+by default), and pre-captured references saved before patching await the planned audit-hook tripwire.
 
 ## Requirements
 

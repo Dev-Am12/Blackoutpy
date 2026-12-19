@@ -1,7 +1,7 @@
 """Recording sessions, ack() marker, and run_recorded() (single-threaded)."""
 
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import os
 
@@ -32,6 +32,7 @@ class RecordedRun:
     root: str
     vfs: Vfs
     calls: list[dict]
+    accepted: dict[str, int] = field(default_factory=dict)
 
 
 def ack(token):
@@ -47,7 +48,8 @@ def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED):
     """Install interception for vfs under root and always restore on exit."""
     global _CURRENT_VFS
     fds = FakeFds(vfs)
-    saved = patch.install(vfs, fds, root=root)
+    accepted = {}
+    saved = patch.install(vfs, fds, root=root, accepted=accepted)
     saved_temp = tempdir.install(vfs, root=root, seed=seed)
     prev_errors = begin_error_recording()
     prev = _CURRENT_VFS
@@ -63,7 +65,15 @@ def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED):
 
 def _execute_once(workload, dirs, files, root):
     vfs = Vfs(dirs=dirs, files=files)
-    with activate(vfs, root=root):
+    accepted = {}
+    fds = FakeFds(vfs)
+    saved = patch.install(vfs, fds, root=root, accepted=accepted)
+    saved_temp = tempdir.install(vfs, root=root)
+    prev_errors = begin_error_recording()
+    global _CURRENT_VFS
+    prev = _CURRENT_VFS
+    _CURRENT_VFS = vfs
+    try:
         try:
             workload(root)
         except BaseException as exc:
@@ -74,7 +84,12 @@ def _execute_once(workload, dirs, files, root):
                 raise WorkloadError(f"workload raised {type(exc).__name__}: {exc}") from exc
             raise
         raise_if_swallowed(get_recorded_errors())
-    return vfs
+    finally:
+        end_error_recording(prev_errors)
+        _CURRENT_VFS = prev
+        tempdir.restore(saved_temp)
+        patch.restore(saved)
+    return vfs, accepted
 
 
 def run_recorded(workload, *, dirs=(), files=None, root=VIRTUAL_ROOT):
@@ -83,16 +98,22 @@ def run_recorded(workload, *, dirs=(), files=None, root=VIRTUAL_ROOT):
         raise BlackoutpyError(
             f"virtual root {root!r} already exists on the real disk; choose a nonexistent path"
         )
-    vfs1 = _execute_once(workload, dirs, files, root)
+    vfs1, accepted1 = _execute_once(workload, dirs, files, root)
     log1 = vfs1.oplog()
     if not any(call["call"] not in _NON_MUTATING_CALLS for call in log1["calls"]):
         raise WorkloadError("the workload made no file change under the virtual root")
 
-    vfs2 = _execute_once(workload, dirs, files, root)
+    vfs2, _ = _execute_once(workload, dirs, files, root)
     log2 = vfs2.oplog()
     if json.dumps(log1, sort_keys=True) != json.dumps(log2, sort_keys=True):
         raise NondeterminismError(
             "workload produced different operation logs on two runs; "
             "remove hidden state or randomness"
         )
-    return RecordedRun(oplog=log1, root=root, vfs=vfs1, calls=list(log1["calls"]))
+    return RecordedRun(
+        oplog=log1,
+        root=root,
+        vfs=vfs1,
+        calls=list(log1["calls"]),
+        accepted=dict(accepted1),
+    )

@@ -99,8 +99,8 @@ class SessionTests(unittest.TestCase):
         self.assertIn({"call": "ack", "token": "inside"}, run.oplog["calls"])
         self.assertIsNone(ack("after"))
 
-    def test_known_limitation_direct_fileio_escapes_interception(self):
-        """Known limitation until the audit-hook tripwire; invert this test when the tripwire lands."""
+    def test_direct_fileio_is_refused_by_classification(self):
+        """io.FileIO is classified as REFUSED and cannot write outside the virtual root."""
         with tempfile.TemporaryDirectory() as tmp:
             escaped = os.path.join(tmp, "escaped.bin")
 
@@ -110,9 +110,10 @@ class SessionTests(unittest.TestCase):
                 with io.FileIO(escaped, "w") as real_fh:
                     real_fh.write(b"real")
 
-            run_recorded(work)
-            self.assertTrue(os.path.exists(escaped))
-            self.assertEqual(Path(escaped).read_bytes(), b"real")
+            with self.assertRaises(UnsupportedCallError) as ctx:
+                run_recorded(work)
+            self.assertIn("io.FileIO", str(ctx.exception))
+            self.assertFalse(os.path.exists(escaped))
 
     def test_F16_swallowed_refusals_and_controls(self):
         """Swallowed tool errors raise with suffix; OS errors, unswallowed, and next run work."""

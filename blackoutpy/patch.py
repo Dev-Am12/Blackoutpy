@@ -7,10 +7,12 @@ and installs no locks.
 
 import builtins
 import errno
+import importlib
 import io
 import ntpath
 import os
 
+from blackoutpy import classification
 from blackoutpy.errors import (
     BlackoutpyError,
     UnsupportedCallError,
@@ -19,34 +21,44 @@ from blackoutpy.errors import (
 )
 from blackoutpy.model import split_path
 from blackoutpy.rawio import open_virtual
-from blackoutpy.readcalls import READ_MODELED_NAMES, build_read_replacements
+from blackoutpy.readcalls import (
+    READ_MODELED_NAMES,
+    build_accepted_replacements,
+    build_read_replacements,
+)
 from blackoutpy.vfs import VfsUnsupportedError
 
 
 DEFAULT_ROOT = r"Z:\__blackoutpy__\root" if os.name == "nt" else "/__blackoutpy__/root"
 
-_REFUSED_SPEC = (
-    ("os.link", "hard links are not modelled; copy or use os.replace"),
-    ("os.symlink", "symlinks are not modelled; use a regular file path"),
-    ("os.sendfile", "read and write in chunks through open()"),
-    ("os.copy_file_range", "read and write in chunks through open()"),
-    ("os.sync", "call os.fsync(fd) on each file and directory descriptor"),
-    ("os.fwalk", "use os.walk(top) instead"),
+_OS_PATH_REFUSED = (
     ("os.path.getmtime", "timestamps are not modelled"),
     ("os.path.getatime", "timestamps are not modelled"),
     ("os.path.getctime", "timestamps are not modelled"),
-    ("os.utime", "permissions, ownership and times are not modelled"),
-    ("os.chmod", "permissions, ownership and times are not modelled"),
-    ("os.chown", "permissions, ownership and times are not modelled"),
-    ("os.readlink", "symlinks are not modelled; use a regular file path"),
 )
 
-_MODULES = {"builtins": builtins, "io": io, "os": os}
+
+def _try_import(name):
+    try:
+        return importlib.import_module(name)
+    except ImportError:
+        return None
+
+
+_BASE_MODULES = {"builtins": builtins, "io": io, "os": os}
+for _opt_name in ("posix", "nt", "fcntl"):
+    _opt_mod = _try_import(_opt_name)
+    if _opt_mod is not None:
+        _BASE_MODULES[_opt_name] = _opt_mod
+
+_DEFAULT_DENY_MODULES = tuple(
+    name for name in ("os", "posix", "nt", "io", "fcntl") if name in _BASE_MODULES
+)
 
 
 def _resolve_parent_and_attr(dotted):
     parts = dotted.split(".")
-    target = _MODULES[parts[0]]
+    target = _BASE_MODULES[parts[0]]
     for part in parts[1:-1]:
         target = getattr(target, part)
     return target, parts[-1]
@@ -54,7 +66,9 @@ def _resolve_parent_and_attr(dotted):
 
 def _exists_attr(dotted):
     parts = dotted.split(".")
-    target = _MODULES[parts[0]]
+    if parts[0] not in _BASE_MODULES:
+        return False
+    target = _BASE_MODULES[parts[0]]
     for part in parts[1:]:
         if not hasattr(target, part):
             return False
@@ -62,7 +76,61 @@ def _exists_attr(dotted):
     return True
 
 
-REFUSED = {name: alt for name, alt in _REFUSED_SPEC if _exists_attr(name)}
+def _build_refused_table():
+    table = {}
+    for dotted, (cls_name, detail) in classification.EXACT.items():
+        if cls_name == classification.CLASS_REFUSED and _exists_attr(dotted):
+            table[dotted] = detail
+    for dotted, detail in _OS_PATH_REFUSED:
+        if _exists_attr(dotted):
+            table[dotted] = detail
+    for mod_name in _DEFAULT_DENY_MODULES:
+        mod = _BASE_MODULES[mod_name]
+        for attr in vars(mod):
+            if attr.startswith("_"):
+                continue
+            obj = getattr(mod, attr)
+            if not callable(obj):
+                continue
+            dotted = f"{mod_name}.{attr}"
+            entry = classification.classify(mod_name, attr)
+            if entry is not None and entry[0] == classification.CLASS_REFUSED:
+                table[dotted] = entry[1]
+    return table
+
+
+REFUSED = _build_refused_table()
+
+
+def _precompute_module_scan():
+    known_keys = {}
+    refused_static = {}
+    mirror_static = []
+    for mod_name in _DEFAULT_DENY_MODULES:
+        mod = _BASE_MODULES[mod_name]
+        keys = set()
+        for attr in vars(mod):
+            keys.add(attr)
+            if attr.startswith("_"):
+                continue
+            if not callable(getattr(mod, attr)):
+                continue
+            dotted = f"{mod_name}.{attr}"
+            entry = classification.classify(mod_name, attr)
+            if entry is None:
+                refused_static[dotted] = None
+            elif entry[0] == classification.CLASS_REFUSED:
+                refused_static[dotted] = entry[1]
+            elif mod_name in ("posix", "nt") and entry[0] in (
+                classification.CLASS_MODELLED,
+                classification.CLASS_ACCEPTED,
+            ):
+                mirror_static.append((dotted, f"os.{attr}"))
+        known_keys[mod_name] = frozenset(keys)
+    return known_keys, refused_static, tuple(mirror_static)
+
+
+_KNOWN_MOD_KEYS, _REFUSED_STATIC, _MIRROR_STATIC = _precompute_module_scan()
 
 _MODELED_NAMES = (
     "builtins.open",
@@ -149,17 +217,30 @@ def _reraise_with_path(exc, caller_path):
     raise OSError(exc.errno, exc.strerror, caller_path) from None
 
 
-def _make_refused(name, alternative):
-    def refused(*_args, **_kwargs):
-        raise_tool_error(UnsupportedCallError(
-            f"`{name}` is not supported inside a checked save (not modelled yet): {alternative}"
-        ))
+def _make_refused(dotted, message=None):
+    if message is None:
+        mod_name, attr = dotted.rsplit(".", 1)
+        full_msg = classification.refusal_message(mod_name, attr)
+    else:
+        full_msg = f"`{dotted}` is not supported inside a checked save (not modelled yet): {message}"
 
-    refused.__name__ = name.split(".")[-1]
+    def refused(*_args, **_kwargs):
+        raise_tool_error(UnsupportedCallError(full_msg))
+
+    refused.__name__ = dotted.split(".")[-1]
+    refused.__blackoutpy_refused__ = True
     return refused
 
 
-def _build_replacements(vfs, fds, root, orig):
+_REFUSED_STUBS = {
+    dotted: _make_refused(dotted, detail) for dotted, detail in _REFUSED_STATIC.items()
+}
+for _dotted, _detail in REFUSED.items():
+    if _dotted not in _REFUSED_STUBS:
+        _REFUSED_STUBS[_dotted] = _make_refused(_dotted, _detail)
+
+
+def _build_replacements(vfs, fds, root, orig, accepted):
     def _open_impl(
         file,
         mode="r",
@@ -364,25 +445,57 @@ def _build_replacements(vfs, fds, root, orig):
     if "os.pwrite" in orig:
         replacements["os.pwrite"] = _os_pwrite
     replacements.update(build_read_replacements(vfs, fds, root, orig, map_path))
-    for name, alt in REFUSED.items():
-        replacements[name] = _make_refused(name, alt)
+    accepted_repl = build_accepted_replacements(vfs, fds, root, map_path, accepted)
+    for name, fn in accepted_repl.items():
+        if _exists_attr(name):
+            replacements[name] = fn
+    for name, stub in _REFUSED_STUBS.items():
+        if name not in replacements:
+            replacements[name] = stub
+    for dotted, os_key in _MIRROR_STATIC:
+        if dotted not in replacements and os_key in replacements:
+            replacements[dotted] = replacements[os_key]
+    # Catch any callable injected into os/posix/nt/io/fcntl after import time.
+    for mod_name in _DEFAULT_DENY_MODULES:
+        mod = _BASE_MODULES[mod_name]
+        extra = set(vars(mod)) - _KNOWN_MOD_KEYS[mod_name]
+        for attr in extra:
+            if attr.startswith("_"):
+                continue
+            if not callable(getattr(mod, attr)):
+                continue
+            dotted = f"{mod_name}.{attr}"
+            if dotted in replacements:
+                continue
+            entry = classification.classify(mod_name, attr)
+            if entry is None:
+                replacements[dotted] = _make_refused(dotted)
+            elif entry[0] == classification.CLASS_REFUSED:
+                replacements[dotted] = _make_refused(dotted, entry[1])
     return replacements
 
 
-def install(vfs, fds, root=DEFAULT_ROOT):
+def install(vfs, fds, root=DEFAULT_ROOT, accepted=None):
     """Install interception replacements and return saved original callables."""
     global _ACTIVE
     if _ACTIVE:
         raise_tool_error(BlackoutpyError(
             "Blackoutpy interception is already active; nested activation is not allowed"
         ))
-    saved = {}
+    accepted_counts = {} if accepted is None else accepted
+    # Snapshot originals for PATCHED_NAMES first so modelled wrappers see real functions.
+    orig_base = {}
     for name in PATCHED_NAMES:
+        if _exists_attr(name):
+            parent, attr = _resolve_parent_and_attr(name)
+            orig_base[name] = getattr(parent, attr)
+    replacements = _build_replacements(vfs, fds, root, orig_base, accepted_counts)
+    saved = {}
+    for name in replacements:
         parent, attr = _resolve_parent_and_attr(name)
-        saved[name] = getattr(parent, attr)
-    replacements = _build_replacements(vfs, fds, root, saved)
+        saved[name] = (parent, attr, getattr(parent, attr))
     for name, func in replacements.items():
-        parent, attr = _resolve_parent_and_attr(name)
+        parent, attr, _ = saved[name]
         setattr(parent, attr, func)
     _ACTIVE = True
     return saved
@@ -392,8 +505,7 @@ def restore(saved):
     """Restore every saved original callable by identity and mark interception inactive."""
     global _ACTIVE
     try:
-        for name, func in saved.items():
-            parent, attr = _resolve_parent_and_attr(name)
+        for parent, attr, func in saved.values():
             setattr(parent, attr, func)
     finally:
         _ACTIVE = False
