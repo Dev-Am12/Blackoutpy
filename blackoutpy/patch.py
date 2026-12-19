@@ -11,6 +11,7 @@ import importlib
 import io
 import ntpath
 import os
+import sys
 
 from blackoutpy import classification
 from blackoutpy.errors import (
@@ -232,6 +233,80 @@ def _make_refused(dotted, message=None):
     return refused
 
 
+def _enosys(*_args, **_kwargs):
+    raise OSError(errno.ENOSYS, os.strerror(errno.ENOSYS))
+
+
+def _listxattr_enotsup(path=None, *, follow_symlinks=True):
+    del follow_symlinks
+    filename = None
+    if path is not None and not (isinstance(path, int) and not isinstance(path, bool)):
+        try:
+            filename = os.fspath(path)
+        except TypeError:
+            filename = path
+    raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP), filename)
+
+
+def _make_module_refusal(dotted, detail):
+    full_msg = f"`{dotted}` {detail}"
+
+    def refused(*_args, **_kwargs):
+        raise_tool_error(UnsupportedCallError(full_msg))
+
+    refused.__name__ = dotted.rsplit(".", 1)[-1]
+    refused.__blackoutpy_refused__ = True
+    return refused
+
+
+def _install_module_refusals(saved):
+    for dotted, detail in classification.MODULE_REFUSALS.items():
+        parts = dotted.split(".")
+        target = sys.modules.get(parts[0])
+        if target is None:
+            continue
+        for part in parts[1:-1]:
+            target = getattr(target, part, None)
+            if target is None:
+                break
+        if target is None or not hasattr(target, parts[-1]):
+            continue
+        attr = parts[-1]
+        orig = getattr(target, attr)
+        saved[dotted] = (target, attr, orig)
+        if dotted == "threading.Thread.start":
+            def _guarded_start(self, *args, _orig=orig, _msg=f"`{dotted}` {detail}", **kwargs):
+                if getattr(self, "_blackoutpy_internal", False):
+                    return _orig(self, *args, **kwargs)
+                raise_tool_error(UnsupportedCallError(_msg))
+
+            _guarded_start.__name__ = "start"
+            setattr(target, attr, _guarded_start)
+        else:
+            setattr(target, attr, _make_module_refusal(dotted, detail))
+
+
+def _install_shutil_copy2_fallback(saved):
+    winapi = sys.modules.get("_winapi")
+    shutil_mod = sys.modules.get("shutil")
+    if winapi is None or shutil_mod is None or not hasattr(winapi, "CopyFile2"):
+        return
+    orig_copy2 = getattr(shutil_mod, "copy2", None)
+    if orig_copy2 is None:
+        return
+    saved["shutil.copy2"] = (shutil_mod, "copy2", orig_copy2)
+
+    def _copy2_via_copyfile(src, dst, *, follow_symlinks=True):
+        if os.path.isdir(dst):
+            dst = os.path.join(dst, os.path.basename(src))
+        shutil_mod.copyfile(src, dst, follow_symlinks=follow_symlinks)
+        shutil_mod.copystat(src, dst, follow_symlinks=follow_symlinks)
+        return dst
+
+    _copy2_via_copyfile.__name__ = "copy2"
+    setattr(shutil_mod, "copy2", _copy2_via_copyfile)
+
+
 _REFUSED_STUBS = {
     dotted: _make_refused(dotted, detail) for dotted, detail in _REFUSED_STATIC.items()
 }
@@ -444,6 +519,11 @@ def _build_replacements(vfs, fds, root, orig, accepted):
         replacements["os.pread"] = _os_pread
     if "os.pwrite" in orig:
         replacements["os.pwrite"] = _os_pwrite
+    for name in ("os.sendfile", "os.copy_file_range"):
+        if _exists_attr(name):
+            replacements[name] = _enosys
+    if _exists_attr("os.listxattr"):
+        replacements["os.listxattr"] = _listxattr_enotsup
     replacements.update(build_read_replacements(vfs, fds, root, orig, map_path))
     accepted_repl = build_accepted_replacements(vfs, fds, root, map_path, accepted)
     for name, fn in accepted_repl.items():
@@ -504,6 +584,8 @@ def install(vfs, fds, root=DEFAULT_ROOT, accepted=None):
         parent, attr = target
         saved[name] = (parent, attr, getattr(parent, attr))
         setattr(parent, attr, func)
+    _install_shutil_copy2_fallback(saved)
+    _install_module_refusals(saved)
     _ACTIVE = True
     return saved
 

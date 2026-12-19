@@ -121,8 +121,14 @@ Verdicts:
 - `tempfile`: `mkstemp`, `mkdtemp`, `NamedTemporaryFile` (`delete=True` unlinks on close through patched
   `os.unlink`; `delete=False` does not), and `gettempdir` work with deterministic names and a lazy durable
   `<root>/tmp` directory; `TemporaryFile` and `TemporaryDirectory` cleanup (`shutil.rmtree`) are refused by name.
-- `shutil`: plain `shutil.copyfile` and `shutil.move` work on Windows where `os.sendfile` and `os.copy_file_range`
-  are absent, while `shutil.copyfile` on POSIX is refused because it calls `os.sendfile`.
+- `shutil`: `shutil.copy`, `shutil.copy2`, `shutil.copyfile`, and `shutil.move` work over the virtual disk
+  (`os.sendfile` and `os.copy_file_range` answer `ENOSYS` and `os.listxattr` answers `ENOTSUP` so stdlib fallbacks
+  run through `open()`, and on Windows `shutil.copy2` bypasses `_winapi.CopyFile2` to run `copyfile` and
+  `copystat`). `shutil.copytree` and `shutil.rmtree` are refused by name.
+- Refused modules (installed only when already present in `sys.modules` at session start): `subprocess.Popen` (which
+  also stops `subprocess.run`, `call`, `check_call`, and `check_output`), `mmap.mmap`, `sqlite3.connect`,
+  `threading.Thread.start` (except internal threads marked `_blackoutpy_internal = True`), and `asyncio.run`.
+  Residual: a lazy import of one of these modules inside a checked `save` function escapes installation.
 - `fsync` failure (`EIO`) is not injected yet during `run_recorded` or CLI runs.
 - Save functions that read files other than through the supported intercepted calls (`open`, `io.open`, `os.open`,
   `os.fdopen`, `os.read`, `os.write`, `os.pread`/`os.pwrite` on POSIX, `os.lseek`, `os.truncate`, `os.ftruncate`,

@@ -16,6 +16,9 @@ _OS_MODELLED = (
     "stat", "truncate", "unlink", "walk", "write",
 )
 
+# Honest ENOSYS/ENOTSUP stubs so stdlib fast-copy/xattr fallbacks run through open().
+_OS_ERRNO_STUBS = ("copy_file_range", "listxattr", "sendfile")
+
 _OS_ACCEPTED = ("chmod", "fchmod", "utime")
 
 _OS_PURE = (
@@ -37,7 +40,6 @@ _OS_REFUSED = {
     "close_range": "bulk descriptor closing is not modelled; call os.close(fd)",
     "closerange": "bulk descriptor closing is not modelled; call os.close(fd)",
     "confstr": "system configuration queries are not modelled",
-    "copy_file_range": "read and write in chunks through open()",
     "ctermid": "terminal control is not modelled",
     "dup": "descriptor duplication is not modelled",
     "dup2": "descriptor duplication is not modelled",
@@ -89,7 +91,6 @@ _OS_REFUSED = {
     "register_at_fork": "processes are not modelled",
     "removedirs": "use os.rmdir on explicit directories",
     "renames": "use os.rename or os.replace on explicit paths",
-    "sendfile": "read and write in chunks through open()",
     "set_blocking": "non-blocking I/O is not modelled",
     "set_handle_inheritable": "handle inheritance is not modelled",
     "set_inheritable": "descriptor inheritance is not modelled",
@@ -144,10 +145,44 @@ _FCNTL_REFUSED = {
     "ioctl": "device ioctl operations are not modelled",
 }
 
+# Refusals installed only for modules already present in sys.modules at install time.
+MODULE_REFUSALS = {
+    "shutil.copytree": (
+        "is not supported inside a checked save (needs directory traversal and metadata copying): "
+        "use os.listdir with explicit open()/os.mkdir instead"
+    ),
+    "shutil.rmtree": (
+        "is not supported inside a checked save: "
+        "remove files with os.unlink and empty directories with os.rmdir instead"
+    ),
+    "subprocess.Popen": (
+        "is not supported inside a checked save (subprocesses are not modelled): "
+        "check pure file-saving code without launching child processes"
+    ),
+    "mmap.mmap": (
+        "is not supported inside a checked save (memory-mapped files are not modelled): "
+        "use open() with read/write/seek instead"
+    ),
+    "sqlite3.connect": (
+        "is not supported inside a checked save (sqlite3 is not modelled): "
+        "save plain files with open() and fsync instead"
+    ),
+    "threading.Thread.start": (
+        "is not supported inside a checked save (threads are not modelled): "
+        "run file-saving code on a single thread"
+    ),
+    "asyncio.run": (
+        "is not supported inside a checked save (async event loops are not modelled): "
+        "call synchronous file-saving code directly"
+    ),
+}
+
 
 def _build_exact():
     table = {"builtins.open": (CLASS_MODELLED, None)}
     for name in _OS_MODELLED:
+        table[f"os.{name}"] = (CLASS_MODELLED, None)
+    for name in _OS_ERRNO_STUBS:
         table[f"os.{name}"] = (CLASS_MODELLED, None)
     for name in _OS_ACCEPTED:
         table[f"os.{name}"] = (CLASS_ACCEPTED, None)
