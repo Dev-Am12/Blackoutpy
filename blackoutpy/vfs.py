@@ -1,0 +1,281 @@
+"""Volatile in-memory virtual disk and operation-log recorder (docs/MODEL.md 3.1-3.2)."""
+
+import copy
+import errno
+import os
+
+from blackoutpy.model import OpLogError, is_nonneg_int, split_path, validate_path
+
+
+class VfsUnsupportedError(Exception):
+    """Raised for operations outside the persistence model (for example directory rename)."""
+
+
+def _os_error(code, path=None):
+    return OSError(code, os.strerror(code), path)
+
+
+def _require_nonneg_int(value, label):
+    if not is_nonneg_int(value):
+        raise ValueError(f"{label} must be a non-negative int, got {value!r}")
+    return value
+
+
+def _to_bytes(data, label):
+    if isinstance(data, bytes):
+        return data
+    if isinstance(data, (bytearray, memoryview)):
+        return bytes(data)
+    raise TypeError(f"{label} must be bytes-like, got {type(data).__name__}")
+
+
+def _init_setup(dirs, files):
+    """Validate setup dirs and files per M3.1 and M3.3, returning initial Vfs state."""
+    seen_dirs = set()
+    setup_dirs = []
+    entries = {}
+    for raw_dir in dirs:
+        dpath = validate_path(raw_dir, allow_root=False, label="setup.dirs entry")
+        if dpath in seen_dirs:
+            raise OpLogError(f"duplicate directory {dpath!r} in setup.dirs (M3.3)")
+        parent, name = split_path(dpath)
+        if parent != "" and parent not in seen_dirs:
+            raise OpLogError(
+                f"directory {dpath!r} listed before parent {parent!r} in setup.dirs (M3.3)"
+            )
+        seen_dirs.add(dpath)
+        setup_dirs.append(dpath)
+        entries[(parent, name)] = ("dir", None)
+
+    raw_files = {} if files is None else dict(files)
+    inodes = {}
+    setup_files = []
+    for inode_id, path in enumerate(sorted(raw_files.keys()), start=1):
+        validate_path(path, allow_root=False, label="setup.files path")
+        if path in seen_dirs:
+            raise OpLogError(f"setup.files path {path!r} collides with a directory (M3.3)")
+        parent, name = split_path(path)
+        if parent != "" and parent not in seen_dirs:
+            raise OpLogError(
+                f"setup.files path {path!r} missing parent dir {parent!r} (M3.3)"
+            )
+        content = _to_bytes(raw_files[path], f"setup.files[{path!r}]")
+        entries[(parent, name)] = ("file", inode_id)
+        inodes[inode_id] = bytearray(content)
+        setup_files.append((path, content))
+
+    return tuple(setup_dirs), tuple(setup_files), entries, inodes
+
+
+class Vfs:
+    """Volatile POSIX-style virtual filesystem that records a MODEL.md 3.1 operation log."""
+
+    def __init__(self, dirs=(), files=None):
+        """Initialise the durable setup and volatile view using M3.3 inode numbering."""
+        setup_dirs, setup_files, entries, inodes = _init_setup(dirs, files)
+        self._setup_dirs = setup_dirs
+        self._setup_files = setup_files
+        self._entries = entries
+        self._inodes = inodes
+        self._next_inode = len(setup_files) + 1
+        self._calls = []
+
+    def _require_inode(self, inode):
+        if isinstance(inode, bool) or not isinstance(inode, int) or inode not in self._inodes:
+            raise _os_error(errno.EBADF)
+        return self._inodes[inode]
+
+    def _walk_parent(self, path):
+        parent, name = split_path(path)
+        if parent == "":
+            return parent, name
+        cur_dir = ""
+        for part in parent.split("/"):
+            entry = self._entries.get((cur_dir, part))
+            if entry is None:
+                raise _os_error(errno.ENOENT, path)
+            if entry[0] != "dir":
+                raise _os_error(errno.ENOTDIR, path)
+            cur_dir = part if cur_dir == "" else f"{cur_dir}/{part}"
+        return parent, name
+
+    def _require_dir(self, dpath):
+        if dpath == "":
+            return
+        parent, name = self._walk_parent(dpath)
+        entry = self._entries.get((parent, name))
+        if entry is None:
+            raise _os_error(errno.ENOENT, dpath)
+        if entry[0] != "dir":
+            raise _os_error(errno.ENOTDIR, dpath)
+
+    def create(self, path):
+        """Create an empty regular file at path and return its new inode id."""
+        validate_path(path, allow_root=False, label="path")
+        parent, name = self._walk_parent(path)
+        if (parent, name) in self._entries:
+            raise _os_error(errno.EEXIST, path)
+        inode = self._next_inode
+        self._next_inode += 1
+        self._entries[(parent, name)] = ("file", inode)
+        self._inodes[inode] = bytearray()
+        self._calls.append({"call": "create", "path": path, "inode": inode})
+        return inode
+
+    def mkdir(self, path):
+        """Create an empty directory at path."""
+        validate_path(path, allow_root=False, label="path")
+        parent, name = self._walk_parent(path)
+        if (parent, name) in self._entries:
+            raise _os_error(errno.EEXIST, path)
+        self._entries[(parent, name)] = ("dir", None)
+        self._calls.append({"call": "mkdir", "path": path})
+
+    def unlink(self, path):
+        """Remove a regular file name without deleting its inode data."""
+        validate_path(path, allow_root=False, label="path")
+        parent, name = self._walk_parent(path)
+        entry = self._entries.get((parent, name))
+        if entry is None:
+            raise _os_error(errno.ENOENT, path)
+        if entry[0] == "dir":
+            raise _os_error(errno.EISDIR, path)
+        del self._entries[(parent, name)]
+        self._calls.append({"call": "unlink", "path": path})
+
+    def rmdir(self, path):
+        """Remove an empty directory at path."""
+        validate_path(path, allow_root=False, label="path")
+        parent, name = self._walk_parent(path)
+        entry = self._entries.get((parent, name))
+        if entry is None:
+            raise _os_error(errno.ENOENT, path)
+        if entry[0] != "dir":
+            raise _os_error(errno.ENOTDIR, path)
+        if any(d == path for d, _ in self._entries):
+            raise _os_error(errno.ENOTEMPTY, path)
+        del self._entries[(parent, name)]
+        self._calls.append({"call": "rmdir", "path": path})
+
+    def rename(self, src, dst):
+        """Atomically rename a regular file from src to dst (M3.5)."""
+        validate_path(src, allow_root=False, label="src")
+        validate_path(dst, allow_root=False, label="dst")
+        src_parent, src_name = self._walk_parent(src)
+        src_entry = self._entries.get((src_parent, src_name))
+        if src_entry is None:
+            raise _os_error(errno.ENOENT, src)
+        if src_entry[0] == "dir":
+            raise VfsUnsupportedError(
+                f"rename of a directory ({src!r} to {dst!r}) is not supported: "
+                "directory renames are not modelled"
+            )
+        dst_parent, dst_name = self._walk_parent(dst)
+        dst_entry = self._entries.get((dst_parent, dst_name))
+        if dst_entry is not None and dst_entry[0] == "dir":
+            raise _os_error(errno.EISDIR, dst)
+        del self._entries[(src_parent, src_name)]
+        self._entries[(dst_parent, dst_name)] = src_entry
+        self._calls.append({"call": "rename", "src": src, "dst": dst})
+
+    def write(self, inode, offset, data):
+        """Write bytes to inode at offset, zero-padding any gap (M3.6)."""
+        buf = self._require_inode(inode)
+        _require_nonneg_int(offset, "offset")
+        payload = _to_bytes(data, "data")
+        if not payload:
+            return 0
+        if len(buf) < offset:
+            buf.extend(b"\x00" * (offset - len(buf)))
+        end = offset + len(payload)
+        if len(buf) < end:
+            buf.extend(b"\x00" * (end - len(buf)))
+        buf[offset:end] = payload
+        self._calls.append({
+            "call": "write",
+            "inode": inode,
+            "offset": offset,
+            "data": {"hex": payload.hex()},
+        })
+        return len(payload)
+
+    def truncate(self, inode, size):
+        """Resize inode to size bytes (shrinking or zero-extending); always recorded."""
+        buf = self._require_inode(inode)
+        _require_nonneg_int(size, "size")
+        if size < len(buf):
+            del buf[size:]
+        elif size > len(buf):
+            buf.extend(b"\x00" * (size - len(buf)))
+        self._calls.append({"call": "truncate", "inode": inode, "size": size})
+
+    def read(self, inode, offset, n):
+        """Read up to n bytes from inode starting at offset."""
+        buf = self._require_inode(inode)
+        _require_nonneg_int(offset, "offset")
+        _require_nonneg_int(n, "n")
+        return bytes(buf[offset : offset + n])
+
+    def size(self, inode):
+        """Return the current volatile size in bytes of inode."""
+        return len(self._require_inode(inode))
+
+    def _record_sync(self, kind, inode, fail):
+        self._require_inode(inode)
+        if not isinstance(fail, bool):
+            raise ValueError(f"fail must be a bool, got {fail!r}")
+        call = {"call": kind, "inode": inode}
+        if fail:
+            call["fail"] = True
+        self._calls.append(call)
+
+    def fsync(self, inode, fail=False):
+        """Record an fsync barrier on inode (never raises for fail=True)."""
+        self._record_sync("fsync", inode, fail)
+
+    def fdatasync(self, inode, fail=False):
+        """Record an fdatasync barrier on inode (never raises for fail=True)."""
+        self._record_sync("fdatasync", inode, fail)
+
+    def fsyncdir(self, path):
+        """Record a directory barrier on path (root is '')."""
+        validate_path(path, allow_root=True, label="path")
+        self._require_dir(path)
+        self._calls.append({"call": "fsyncdir", "path": path})
+
+    def ack(self, token):
+        """Record an acknowledgement marker with a non-empty string token (M3.20)."""
+        if not isinstance(token, str) or not token:
+            raise ValueError(f"ack token must be a non-empty string, got {token!r}")
+        self._calls.append({"call": "ack", "token": token})
+
+    def lookup(self, path):
+        """Return ('file', inode), ('dir', None), or None for path."""
+        validate_path(path, allow_root=True, label="path")
+        if path == "":
+            return ("dir", None)
+        parent, name = split_path(path)
+        cur_dir = ""
+        if parent != "":
+            for part in parent.split("/"):
+                entry = self._entries.get((cur_dir, part))
+                if entry is None or entry[0] != "dir":
+                    return None
+                cur_dir = part if cur_dir == "" else f"{cur_dir}/{part}"
+        return self._entries.get((parent, name))
+
+    def listdir(self, path):
+        """Return the sorted list of entry names inside directory path (root is '')."""
+        validate_path(path, allow_root=True, label="path")
+        self._require_dir(path)
+        return sorted(name for d, name in self._entries if d == path)
+
+    def oplog(self):
+        """Return a fresh, independent MODEL.md 3.1 operation-log dict."""
+        return {
+            "setup": {
+                "dirs": list(self._setup_dirs),
+                "files": {path: {"hex": data.hex()} for path, data in self._setup_files},
+            },
+            "calls": [copy.deepcopy(call) for call in self._calls],
+        }

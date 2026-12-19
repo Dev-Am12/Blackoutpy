@@ -95,3 +95,22 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Keeping the `importlib.util.spec_from_file_location` loader workaround: rejected because it obscures ordinary Python imports and adds unnecessary boilerplate in files reviewers read.
   - Hard-coding a static allowlist of module names inside `tools/check_stdlib_only.py`: rejected because every new helper or tool file would require updating the checker manually.
 - **Consequences:** Tests and tools use ordinary imports (`import gallery_checkers`, `from tools import diff_reference`), while `tools/check_stdlib_only.py` continues to reject third-party and nonexistent module names.
+
+## D-10: Keep Vfs volatile-only with an integrated operation-log recorder
+
+- **Decision:** `blackoutpy/vfs.py` holds only the volatile filesystem state (what the running program sees) and records successful operations internally into a `docs/MODEL.md` section 3.1 operation log returned as a fresh copy by `oplog()`. Crash and durability semantics live strictly in the enumerator layer.
+- **Context:** Phase 2 translates real Python file operations into operation logs without coupling runtime interception to crash enumeration or leaking mutable internal tables to callers or future read traps.
+- **Alternatives rejected:**
+  - Maintaining a durable view inside `Vfs`: rejected because durability depends on the crash point, persistence model, and torn option, and duplicating those rules inside `Vfs` would create a second source of truth that could drift from `blackoutpy/model.py` and `blackoutpy/worlds.py`.
+  - Recording the operation log outside `Vfs` in a separate wrapper: rejected because every mutating call would have to be tracked in two places, risking desynchronisation when calls fail partway through validation or mutate state.
+- **Consequences:** `Vfs` stays small and deterministic, read access goes strictly through `lookup`, `listdir`, `read`, and `size` (ready for a future read trap), and `oplog()` always feeds directly into `model.load_oplog`.
+
+## D-11: Vfs recording rules for empty writes, truncate, failed calls, and fail=True barriers
+
+- **Decision:** Only calls that succeed are recorded in `Vfs.oplog()`; calls that raise record nothing. Empty writes return `0` without recording (M3.6). `truncate` is always recorded even when the size does not change (M3.7). `fsync` and `fdatasync` with `fail=True` only record `"fail": true` and never raise inside `Vfs`.
+- **Context:** The recorded operation log must match `docs/MODEL.md` sections 3 and 6 faithfully while keeping fault injection (`EIO` raising) cleanly separated in the future interception layer.
+- **Alternatives rejected:**
+  - Recording empty writes as no-op entries: rejected because M3.6 specifies that empty writes emit nothing.
+  - Skipping no-op `truncate` calls when the size matches the current volatile size: rejected because M3.7 emits `S(inode, size)` unconditionally, and a durable base or earlier relaxed world can differ from the volatile size.
+  - Recording calls before validating preconditions, or raising `EIO` inside `Vfs.fsync(fail=True)`: rejected because failed calls did not happen in the volatile state, and raising inside `Vfs` would tangle storage recording with interception control flow.
+- **Consequences:** Replaying golden operation logs reproduces canonical JSON exactly, failed calls leave `oplog()["calls"]` unchanged, and `fail=True` handling stays isolated for step 4.1.
