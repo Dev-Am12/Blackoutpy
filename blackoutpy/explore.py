@@ -3,7 +3,12 @@
 from dataclasses import dataclass
 
 from blackoutpy.enumerate import DEFAULT_MAX_STATES, DEFAULT_SEED, check_property
-from blackoutpy.errors import BlackoutpyError, UsageError
+from blackoutpy.errors import (
+    BlackoutpyError,
+    UsageError,
+    get_recorded_errors,
+    raise_if_swallowed,
+)
 from blackoutpy.model import ABSENT, OpLog, load_oplog, split_path
 from blackoutpy.session import RecordedRun, activate, run_recorded
 from blackoutpy.verdicts import VerdictRecord, combine, single
@@ -93,7 +98,12 @@ def _wrap_checker(prop_name, check_fn, observes, root, cache, messages):
         vfs = _rebuild_vfs_from_image(observes, image)
         try:
             with activate(vfs, root=root):
-                outcome = check_fn(root, acked)
+                try:
+                    outcome = check_fn(root, acked)
+                except BaseException as exc:
+                    raise_if_swallowed(get_recorded_errors(), exc)
+                    raise
+                raise_if_swallowed(get_recorded_errors())
         except BlackoutpyError:
             raise
         except Exception as exc:

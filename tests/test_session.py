@@ -8,9 +8,14 @@ import tempfile
 import unittest
 
 from blackoutpy import ack, run_recorded
-from blackoutpy.errors import NondeterminismError, WorkloadError
+from blackoutpy.errors import NondeterminismError, UnsupportedCallError, WorkloadError
 from blackoutpy.session import VIRTUAL_ROOT
 import golden_savers
+
+SWALLOWED_SUFFIX = (
+    "; the code under test caught this error and carried on, "
+    "so any verdict would describe a different program"
+)
 
 
 GOLDEN_PATH = Path(__file__).resolve().parent / "golden_verdicts.json"
@@ -108,6 +113,112 @@ class SessionTests(unittest.TestCase):
             run_recorded(work)
             self.assertTrue(os.path.exists(escaped))
             self.assertEqual(Path(escaped).read_bytes(), b"real")
+
+    def test_F16_swallowed_refusals_and_controls(self):
+        """Swallowed tool errors raise with suffix; OS errors, unswallowed, and next run work."""
+        # A: except Exception swallows refused os.link.
+        def swallow_exception(root):
+            p = os.path.join(root, "f")
+            with open(p, "wb") as fh:
+                fh.write(b"1")
+            try:
+                os.link(p, os.path.join(root, "f2"))
+            except Exception:
+                pass
+
+        with self.assertRaises(UnsupportedCallError) as ctx_a:
+            run_recorded(swallow_exception)
+        self.assertIn("os.link", str(ctx_a.exception))
+        self.assertTrue(str(ctx_a.exception).endswith(SWALLOWED_SUFFIX), msg=str(ctx_a.exception))
+
+        # B: bare except and except BaseException.
+        def swallow_bare(root):
+            p = os.path.join(root, "f")
+            with open(p, "wb") as fh:
+                fh.write(b"1")
+            try:
+                os.link(p, os.path.join(root, "f2"))
+            except:  # noqa: E722
+                pass
+
+        with self.assertRaises(UnsupportedCallError) as ctx_b1:
+            run_recorded(swallow_bare)
+        self.assertTrue(str(ctx_b1.exception).endswith(SWALLOWED_SUFFIX))
+
+        def swallow_base(root):
+            p = os.path.join(root, "f")
+            with open(p, "wb") as fh:
+                fh.write(b"1")
+            try:
+                os.link(p, os.path.join(root, "f2"))
+            except BaseException:
+                pass
+
+        with self.assertRaises(UnsupportedCallError) as ctx_b2:
+            run_recorded(swallow_base)
+        self.assertTrue(str(ctx_b2.exception).endswith(SWALLOWED_SUFFIX))
+
+        # C: swallowed write outside virtual root.
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = os.path.join(tmp, "out")
+
+            def swallow_outside(root):
+                try:
+                    with open(outside, "w") as fh:
+                        fh.write("x")
+                except Exception:
+                    pass
+                with open(os.path.join(root, "ok"), "wb") as fh:
+                    fh.write(b"ok")
+
+            with self.assertRaises(UnsupportedCallError) as ctx_c:
+                run_recorded(swallow_outside)
+            self.assertTrue(str(ctx_c.exception).endswith(SWALLOWED_SUFFIX))
+
+        # D: twin — swallowing simulated FileNotFoundError succeeds cleanly.
+        def swallow_os_error(root):
+            try:
+                with open(os.path.join(root, "missing"), "rb") as fh:
+                    fh.read()
+            except FileNotFoundError:
+                pass
+            with open(os.path.join(root, "ok"), "wb") as fh:
+                fh.write(b"ok")
+
+        run_ok = run_recorded(swallow_os_error)
+        self.assertEqual(len(run_ok.calls), 2)
+
+        # F: refusal propagating normally keeps original message without suffix.
+        def propagate_refusal(root):
+            os.link(os.path.join(root, "a"), os.path.join(root, "b"))
+
+        with self.assertRaises(UnsupportedCallError) as ctx_f:
+            run_recorded(propagate_refusal)
+        self.assertIn("os.link", str(ctx_f.exception))
+        self.assertNotIn(SWALLOWED_SUFFIX, str(ctx_f.exception))
+
+        # G: consecutive runs do not leak recorded errors.
+        def clean_work(root):
+            with open(os.path.join(root, "clean"), "wb") as fh:
+                fh.write(b"1")
+
+        run_clean = run_recorded(clean_work)
+        self.assertEqual(run_clean.calls[0]["path"], "clean")
+
+        # Also catch swallowed VfsUnsupportedError from directory rename.
+        def swallow_dir_rename(root):
+            d1 = os.path.join(root, "d1")
+            d2 = os.path.join(root, "d2")
+            os.mkdir(d1)
+            try:
+                os.rename(d1, d2)
+            except Exception:
+                pass
+
+        with self.assertRaises(UnsupportedCallError) as ctx_dr:
+            run_recorded(swallow_dir_rename)
+        self.assertIn("rename of a directory", str(ctx_dr.exception))
+        self.assertTrue(str(ctx_dr.exception).endswith(SWALLOWED_SUFFIX))
 
 
 if __name__ == "__main__":

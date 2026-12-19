@@ -10,9 +10,15 @@ import io
 import ntpath
 import os
 
-from blackoutpy.errors import BlackoutpyError, UnsupportedCallError
+from blackoutpy.errors import (
+    BlackoutpyError,
+    UnsupportedCallError,
+    raise_tool_error,
+    record_tool_error,
+)
 from blackoutpy.rawio import open_virtual
 from blackoutpy.readcalls import READ_MODELED_NAMES, build_read_replacements
+from blackoutpy.vfs import VfsUnsupportedError
 
 
 DEFAULT_ROOT = r"Z:\__blackoutpy__\root" if os.name == "nt" else "/__blackoutpy__/root"
@@ -85,9 +91,9 @@ def map_path(path, root=DEFAULT_ROOT, *, path_mod=None, cwd=None):
     """Map path inside root to its M3.1 relative form ('' for root), or None if outside."""
     raw = os.fspath(path)
     if isinstance(raw, (bytes, bytearray)):
-        raise UnsupportedCallError(
+        raise_tool_error(UnsupportedCallError(
             f"bytes path {raw!r} is not supported inside a checked save: pass a str path instead"
-        )
+        ))
     if not isinstance(raw, str):
         raise TypeError(f"path must be str or PathLike[str], got {type(raw).__name__}")
 
@@ -122,17 +128,17 @@ def map_path(path, root=DEFAULT_ROOT, *, path_mod=None, cwd=None):
 
 
 def _reject_outside(path, root):
-    raise UnsupportedCallError(
+    raise_tool_error(UnsupportedCallError(
         f"write access outside the virtual root is not allowed: {path!r} "
         f"(save under {root!r} instead)"
-    )
+    ))
 
 
 def _reject_dir_fd(call_name, arg_name):
-    raise UnsupportedCallError(
+    raise_tool_error(UnsupportedCallError(
         f"`{call_name}` argument {arg_name} is not supported inside a checked save: "
         "pass a full path under the virtual root instead"
-    )
+    ))
 
 
 def _reraise_with_path(exc, caller_path):
@@ -141,9 +147,9 @@ def _reraise_with_path(exc, caller_path):
 
 def _make_refused(name, alternative):
     def refused(*_args, **_kwargs):
-        raise UnsupportedCallError(
+        raise_tool_error(UnsupportedCallError(
             f"`{name}` is not supported inside a checked save (not modelled yet): {alternative}"
-        )
+        ))
 
     refused.__name__ = name.split(".")[-1]
     return refused
@@ -254,6 +260,9 @@ def _build_replacements(vfs, fds, root, orig):
                 _reject_outside(dst, root)
             try:
                 vfs.rename(rel_src, rel_dst)
+            except VfsUnsupportedError as exc:
+                record_tool_error(exc)
+                raise
             except OSError as exc:
                 caller = os.fspath(src) if exc.filename == rel_src else os.fspath(dst)
                 _reraise_with_path(exc, caller)
@@ -313,9 +322,9 @@ def install(vfs, fds, root=DEFAULT_ROOT):
     """Install interception replacements and return saved original callables."""
     global _ACTIVE
     if _ACTIVE:
-        raise BlackoutpyError(
+        raise_tool_error(BlackoutpyError(
             "Blackoutpy interception is already active; nested activation is not allowed"
-        )
+        ))
     saved = {}
     for name in PATCHED_NAMES:
         parent, attr = _resolve_parent_and_attr(name)

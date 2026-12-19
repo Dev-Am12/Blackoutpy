@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import errno
 import os
 
+from blackoutpy.errors import raise_tool_error
 from blackoutpy.model import is_nonneg_int, split_path, validate_path
 from blackoutpy.vfs import VfsUnsupportedError
 
@@ -59,10 +60,10 @@ def _validate_open_flags(flags):
         if bit and (flags & bit) == bit:
             matched.append(name)
     if matched:
-        raise VfsUnsupportedError(
+        raise_tool_error(VfsUnsupportedError(
             f"open flag {', '.join(matched)} is not supported: it changes durability "
             "semantics or is unmodelled"
-        )
+        ))
 
     harmless_mask = 0
     for name in HARMLESS_FLAG_NAMES:
@@ -81,7 +82,7 @@ def _validate_open_flags(flags):
     )
     unknown = flags & ~supported_mask
     if unknown:
-        raise VfsUnsupportedError(f"unsupported open flag bits: {unknown:#x}")
+        raise_tool_error(VfsUnsupportedError(f"unsupported open flag bits: {unknown:#x}"))
 
     access = flags & (os.O_RDONLY | os.O_WRONLY | os.O_RDWR)
     if access == os.O_RDONLY:
@@ -91,10 +92,10 @@ def _validate_open_flags(flags):
     elif access == os.O_RDWR:
         readable, writable = True, True
     else:
-        raise VfsUnsupportedError(f"unsupported access mode flags: {access:#x}")
+        raise_tool_error(VfsUnsupportedError(f"unsupported access mode flags: {access:#x}"))
 
     if (flags & os.O_TRUNC) and not writable:
-        raise VfsUnsupportedError("O_TRUNC cannot be combined with O_RDONLY")
+        raise_tool_error(VfsUnsupportedError("O_TRUNC cannot be combined with O_RDONLY"))
     return readable, writable, access
 
 
@@ -221,10 +222,10 @@ class FakeFds:
         """Move fd's position relative to SEEK_SET, SEEK_CUR, or SEEK_END."""
         entry = self._get(fd)
         if entry.is_dir:
-            raise VfsUnsupportedError(
+            raise_tool_error(VfsUnsupportedError(
                 "lseek on a directory descriptor is not supported: real systems return a "
                 "position or EINVAL depending on the filesystem; fsync the directory instead"
-            )
+            ))
         if isinstance(pos, bool) or not isinstance(pos, int):
             raise TypeError(f"pos must be an int, got {type(pos).__name__}")
         if whence == os.SEEK_SET:

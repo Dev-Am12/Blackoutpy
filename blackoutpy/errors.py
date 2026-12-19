@@ -1,4 +1,12 @@
-"""Exception hierarchy for Blackoutpy (all carry exit_code = 2)."""
+"""Exception hierarchy for Blackoutpy (all carry exit_code = 2) and error recording."""
+
+
+SWALLOWED_SUFFIX = (
+    "; the code under test caught this error and carried on, "
+    "so any verdict would describe a different program"
+)
+
+_RECORDED_ERRORS = None
 
 
 class BlackoutpyError(Exception):
@@ -21,3 +29,49 @@ class NondeterminismError(BlackoutpyError):
 
 class UsageError(BlackoutpyError):
     """Raised for invalid CLI or API arguments."""
+
+
+def begin_error_recording():
+    """Start a fresh session-scoped tool error list and return the previous one."""
+    global _RECORDED_ERRORS
+    prev = _RECORDED_ERRORS
+    _RECORDED_ERRORS = []
+    return prev
+
+
+def end_error_recording(prev):
+    """Restore the previous tool error list and return the drained list."""
+    global _RECORDED_ERRORS
+    recorded = [] if _RECORDED_ERRORS is None else _RECORDED_ERRORS
+    _RECORDED_ERRORS = prev
+    return recorded
+
+
+def get_recorded_errors():
+    """Return the active session's tool error list (empty outside a session)."""
+    return [] if _RECORDED_ERRORS is None else _RECORDED_ERRORS
+
+
+def record_tool_error(exc):
+    """Record a deliberate tool error in the active session and return it."""
+    if _RECORDED_ERRORS is not None:
+        _RECORDED_ERRORS.append(exc)
+    return exc
+
+
+def raise_tool_error(exc):
+    """Record a deliberate tool error in the active session and raise it."""
+    record_tool_error(exc)
+    raise exc
+
+
+def raise_if_swallowed(recorded_errors, raised=None):
+    """Raise the first recorded tool error (with suffix if swallowed or replaced)."""
+    if not recorded_errors:
+        return
+    first = recorded_errors[0]
+    if raised is first:
+        return
+    if raised is None:
+        raise type(first)(f"{first}{SWALLOWED_SUFFIX}")
+    raise type(first)(f"{first}{SWALLOWED_SUFFIX}") from raised

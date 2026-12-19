@@ -4,6 +4,7 @@ import io
 import os
 import warnings
 
+from blackoutpy.errors import raise_tool_error
 from blackoutpy.vfs import VfsUnsupportedError
 
 
@@ -117,7 +118,7 @@ class VirtualRaw(io.RawIOBase):
             if text:
                 raise ValueError(f"invalid mode: {mode!r}")
             if not fds.is_fake(fd):
-                raise VfsUnsupportedError("expected a simulated descriptor")
+                raise_tool_error(VfsUnsupportedError("expected a simulated descriptor"))
             self._readable = reading or updating
             self._writable = creating or writing or appending or updating
             self._mode = _raw_mode_string(creating, reading, writing, appending, updating)
@@ -254,7 +255,7 @@ def open_virtual(
     )
     if is_fd:
         if not fds.is_fake(file):
-            raise VfsUnsupportedError("expected a simulated descriptor")
+            raise_tool_error(VfsUnsupportedError("expected a simulated descriptor"))
         fd = file
         opened_here = False
     else:
@@ -262,7 +263,7 @@ def open_virtual(
         if opener is not None:
             fd = opener(file, flags)
             if isinstance(fd, bool) or not isinstance(fd, int) or not fds.is_fake(fd):
-                raise VfsUnsupportedError("opener returned a real descriptor")
+                raise_tool_error(VfsUnsupportedError("opener returned a real descriptor"))
         else:
             relpath = resolve(file) if resolve is not None else os.fspath(file)
             fd = fds.open_path(relpath, flags)

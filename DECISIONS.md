@@ -354,3 +354,12 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Keeping the broad claim until the tripwire step: rejected because every claim in the public docs must be true of the code today.
   - Adding the audit-hook tripwire inside this cleanup step: rejected because this step is scoped to cleanup and documentation truth.
 - **Consequences:** Public documentation accurately reflects today's interception boundary, and `tests/test_session.py` explicitly marks the test to invert when the tripwire lands.
+
+## D-39: Record deliberate tool errors per session so swallowed refusals fail loudly
+
+- **Decision:** Route deliberate `BlackoutpyError` / `UnsupportedCallError` / `VfsUnsupportedError` raise sites in `patch.py`, `readcalls.py`, `rawio.py`, and `fds.py` through `errors.raise_tool_error` (and record `VfsUnsupportedError` re-raised from `vfs.rename` inside `patch.py` so `vfs.py` stays untouched). `session.activate()` resets a session-scoped list on entry and restores the previous one on exit. `session._execute_once`, `explore._wrap_checker`, and `saver._sanity_load` raise the first recorded error after execution if the list is non-empty — unchanged if it propagated directly, or with the swallowed-error suffix if caught or replaced. `activate()` itself does not raise on exit so callers like `tests/test_patch.py` can still test refusals followed by twins inside one `activate()` block.
+- **Context:** A workload or `load()` that caught `Exception`, `BaseException`, or used a bare `except:` around a refused call (such as `os.link` or `os.sync`) silently carried on, producing a verdict for a different program.
+- **Alternatives rejected:**
+  - Raising inside `activate()`'s `finally` block: rejected because direct `activate()` users and refusal-plus-twin tests legitimately catch an `UnsupportedCallError` and continue within the same block.
+  - Recording ordinary simulated `OSError`s (`FileNotFoundError`, `FileExistsError`, `IsADirectoryError`): rejected because real programs routinely catch and handle those.
+- **Consequences:** Swallowed refusals in workloads, sanity loads, and exploration checks exit `2` with the exact explanation suffix, while unswallowed refusals and consecutive sessions remain clean.

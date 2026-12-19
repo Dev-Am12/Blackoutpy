@@ -4,7 +4,13 @@ import inspect
 import os
 
 from blackoutpy.enumerate import DEFAULT_MAX_STATES, DEFAULT_SEED
-from blackoutpy.errors import BlackoutpyError, UsageError, WorkloadError
+from blackoutpy.errors import (
+    BlackoutpyError,
+    UsageError,
+    WorkloadError,
+    get_recorded_errors,
+    raise_if_swallowed,
+)
 from blackoutpy.explore import explore_properties
 from blackoutpy.report import build_saver_report, shorten
 from blackoutpy.session import ack, activate, run_recorded
@@ -88,7 +94,12 @@ def _sanity_load(vfs, root, load, expected, label):
     path = os.path.join(root, "data", "state.json")
     try:
         with activate(vfs, root=root):
-            value = load(path)
+            try:
+                value = load(path)
+            except BaseException as exc:
+                raise_if_swallowed(get_recorded_errors(), exc)
+                raise
+            raise_if_swallowed(get_recorded_errors())
     except BlackoutpyError:
         raise
     except Exception as exc:

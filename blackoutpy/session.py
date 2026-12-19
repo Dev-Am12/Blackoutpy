@@ -6,7 +6,15 @@ import json
 import os
 
 from blackoutpy import patch
-from blackoutpy.errors import BlackoutpyError, NondeterminismError, WorkloadError
+from blackoutpy.errors import (
+    BlackoutpyError,
+    NondeterminismError,
+    WorkloadError,
+    begin_error_recording,
+    end_error_recording,
+    get_recorded_errors,
+    raise_if_swallowed,
+)
 from blackoutpy.fds import FakeFds
 from blackoutpy.vfs import Vfs
 
@@ -40,11 +48,13 @@ def activate(vfs, root=VIRTUAL_ROOT):
     global _CURRENT_VFS
     fds = FakeFds(vfs)
     saved = patch.install(vfs, fds, root=root)
+    prev_errors = begin_error_recording()
     prev = _CURRENT_VFS
     _CURRENT_VFS = vfs
     try:
         yield vfs
     finally:
+        end_error_recording(prev_errors)
         _CURRENT_VFS = prev
         patch.restore(saved)
 
@@ -54,10 +64,14 @@ def _execute_once(workload, dirs, files, root):
     with activate(vfs, root=root):
         try:
             workload(root)
-        except BlackoutpyError:
+        except BaseException as exc:
+            raise_if_swallowed(get_recorded_errors(), exc)
+            if isinstance(exc, BlackoutpyError):
+                raise
+            if isinstance(exc, Exception):
+                raise WorkloadError(f"workload raised {type(exc).__name__}: {exc}") from exc
             raise
-        except Exception as exc:
-            raise WorkloadError(f"workload raised {type(exc).__name__}: {exc}") from exc
+        raise_if_swallowed(get_recorded_errors())
     return vfs
 
 

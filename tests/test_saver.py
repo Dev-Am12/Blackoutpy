@@ -12,6 +12,10 @@ from examples import gallery
 
 
 GOLDEN_PATH = Path(__file__).resolve().parent / "golden_verdicts.json"
+SWALLOWED_SUFFIX = (
+    "; the code under test caught this error and carried on, "
+    "so any verdict would describe a different program"
+)
 
 
 class SaverTests(unittest.TestCase):
@@ -103,6 +107,47 @@ class SaverTests(unittest.TestCase):
             check_saver(save_nowhere, gallery.load, {"a": 1}, {"a": 2})
         self.assertIn("no file change", str(ctx.exception))
         self.assertNotIn("Traceback", str(ctx.exception))
+
+    def test_E_swallowed_refusal_in_load_raises_with_suffix(self):
+        """check_saver with a load() that swallows a refused call raises UnsupportedCallError."""
+        refused_name = "os.sync" if hasattr(os, "sync") else "os.scandir"
+
+        def call_refused(path):
+            if hasattr(os, "sync"):
+                os.sync()
+            else:
+                os.scandir(os.path.dirname(path))
+
+        def load_swallows_in_sanity(path):
+            try:
+                call_refused(path)
+            except Exception:
+                return {}
+            with open(path, "rb") as fh:
+                return json.loads(fh.read().decode("utf-8"))
+
+        with self.assertRaises(UnsupportedCallError) as ctx:
+            check_saver(gallery.s5_save, load_swallows_in_sanity, {"a": 1}, {"a": 2})
+        self.assertIn(refused_name, str(ctx.exception))
+        self.assertTrue(str(ctx.exception).endswith(SWALLOWED_SUFFIX), msg=str(ctx.exception))
+
+        # Also cover a load() that only swallows a refusal during exploration (after sanity).
+        seen = {"calls": 0}
+
+        def load_swallows_in_explore(path):
+            seen["calls"] += 1
+            if seen["calls"] > 2:
+                try:
+                    call_refused(path)
+                except Exception:
+                    return {}
+            with open(path, "rb") as fh:
+                return json.loads(fh.read().decode("utf-8"))
+
+        with self.assertRaises(UnsupportedCallError) as ctx2:
+            check_saver(gallery.s5_save, load_swallows_in_explore, {"a": 1}, {"a": 2})
+        self.assertIn(refused_name, str(ctx2.exception))
+        self.assertTrue(str(ctx2.exception).endswith(SWALLOWED_SUFFIX), msg=str(ctx2.exception))
 
 
 if __name__ == "__main__":

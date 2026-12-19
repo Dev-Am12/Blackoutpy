@@ -4,7 +4,7 @@ import errno
 import os
 import stat
 
-from blackoutpy.errors import UnsupportedCallError
+from blackoutpy.errors import UnsupportedCallError, raise_tool_error
 from blackoutpy.model import split_path
 
 
@@ -29,17 +29,17 @@ def _os_error(code, path=None):
 
 
 def _reject_outside(path, root):
-    raise UnsupportedCallError(
+    raise_tool_error(UnsupportedCallError(
         f"write access outside the virtual root is not allowed: {path!r} "
         f"(save under {root!r} instead)"
-    )
+    ))
 
 
 def _reject_arg(call_name, arg_name):
-    raise UnsupportedCallError(
+    raise_tool_error(UnsupportedCallError(
         f"`{call_name}` argument {arg_name} is not supported inside a checked save: "
         "pass a plain path under the virtual root instead"
-    )
+    ))
 
 
 def _make_stat_result(kind, inode, size):
@@ -92,10 +92,10 @@ def _make_stat_fn(call_name, vfs, root, map_path, orig_fn, *, accept_follow_syml
         if dir_fd is not None:
             _reject_arg(call_name, "dir_fd")
         if _is_int_fd(path):
-            raise UnsupportedCallError(
+            raise_tool_error(UnsupportedCallError(
                 f"`{call_name}` with a descriptor argument is not supported inside a checked save: "
                 "use os.fstat(fd) or pass a path instead"
-            )
+            ))
         rel = map_path(path, root)
         if rel is None:
             if accept_follow_symlinks:
@@ -124,10 +124,10 @@ def _make_fstat_fn(vfs, fds, orig_fn):
 def _make_listdir_fn(vfs, root, map_path, orig_fn):
     def _listdir(path="."):
         if _is_int_fd(path):
-            raise UnsupportedCallError(
+            raise_tool_error(UnsupportedCallError(
                 "`os.listdir` with a descriptor argument is not supported inside a checked save: "
                 "pass a directory path instead"
-            )
+            ))
         target = os.getcwd() if path is None else path
         rel = map_path(target, root)
         if rel is None:
