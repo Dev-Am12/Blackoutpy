@@ -1,6 +1,9 @@
 """Acceptance checks for the independent declarative reference enumerator."""
 
+import copy
+import contextlib
 import importlib.util
+import io
 import itertools
 import json
 import random
@@ -77,6 +80,14 @@ def _expected_golden(saver, property_name, model):
     return saver["expected"][property_name][model] == "SAFE"
 
 
+def _combined_verdict(strict_ok, relaxed_ok):
+    if not strict_ok:
+        return "UNSAFE"
+    if not relaxed_ok:
+        return "DEPENDS ON FILESYSTEM"
+    return "SAFE"
+
+
 class ReferenceGoldenTests(unittest.TestCase):
     """Check all gallery verdict columns against observed image sets."""
 
@@ -95,16 +106,40 @@ class ReferenceGoldenTests(unittest.TestCase):
                 }
                 checker = saver["checker"]
                 for model in ("strict", "relaxed"):
-                    got = _verdict(images[(model, False)], oplog, checker, observes,
-                                   "atomicity")
-                    self.assertEqual(got, _expected_golden(saver, "atomicity", model))
-                    got = _verdict(images[(model, False)], oplog, checker, observes,
-                                   "durability")
-                    self.assertEqual(got, _expected_golden(saver, "durability", model))
-                got = _verdict(images[("relaxed", True)], oplog, checker, observes,
-                               "atomicity")
-                self.assertEqual(got, _expected_golden(
-                    saver, "atomicity", "relaxed_torn"))
+                    for torn in (False, True):
+                        column = model + ("_torn" if torn else "")
+                        for property_name in ("atomicity", "durability"):
+                            got = _verdict(images[(model, torn)], oplog, checker,
+                                           observes, property_name)
+                            self.assertEqual(
+                                got, _expected_golden(saver, property_name, column))
+                for property_name in ("atomicity", "durability"):
+                    strict = _expected_golden(saver, property_name, "strict")
+                    relaxed = _expected_golden(saver, property_name, "relaxed")
+                    strict_torn = _expected_golden(
+                        saver, property_name, "strict_torn")
+                    relaxed_torn = _expected_golden(
+                        saver, property_name, "relaxed_torn")
+                    self.assertEqual(
+                        saver["expected"][property_name]["verdict"],
+                        _combined_verdict(strict, relaxed))
+                    self.assertEqual(
+                        saver["expected"][property_name]["verdict_torn"],
+                        _combined_verdict(strict_torn, relaxed_torn))
+
+    def test_golden_comparison_rejects_a_flipped_torn_column(self):
+        golden = json.loads((ROOT / "tests" / "golden_verdicts.json").read_text(
+            encoding="utf-8"))
+        self.assertTrue(ref_enumerator._evaluate_golden(golden))
+        broken = copy.deepcopy(golden)
+        expected = broken["savers"][0]["expected"]["atomicity"]
+        expected["strict_torn"] = "SAFE" if expected["strict_torn"] == "UNSAFE" else "UNSAFE"
+        self.assertFalse(ref_enumerator._evaluate_golden(broken))
+        with contextlib.redirect_stdout(io.StringIO()):
+            with patch.object(ref_enumerator, "_golden", return_value=golden):
+                self.assertEqual(ref_enumerator.main(["--golden", "unused"]), 0)
+            with patch.object(ref_enumerator, "_golden", return_value=broken):
+                self.assertEqual(ref_enumerator.main(["--golden", "unused"]), 1)
 
 
 def _log(setup=None, calls=()):
@@ -155,6 +190,23 @@ class ReferenceHandCases(unittest.TestCase):
         self.assertEqual(ref_enumerator.reference_images(
             oplog, ["old", "new"], "relaxed", False)[1],
             {(b"A", b"B"), (None, b"A")})
+
+    def test_rename_source_equal_to_destination_keeps_the_name(self):
+        oplog = _log({"files": {"f": {"hex": "41"}}}, [
+            {"call": "rename", "src": "f", "dst": "f"},
+        ])
+        self.assertEqual(ref_enumerator.reference_images(
+            oplog, ["f"], "relaxed", False)[1], {(b"A",)})
+
+    def test_write_and_truncate_are_legal_after_unlink(self):
+        oplog = _log({"files": {"f": {"hex": "41"}}}, [
+            {"call": "unlink", "path": "f"},
+            {"call": "write", "inode": 1, "offset": 0, "data": {"hex": "42"}},
+            {"call": "truncate", "inode": 1, "size": 2},
+        ])
+        self.assertEqual(ref_enumerator.reference_images(
+            oplog, ["f"], "relaxed", False)[3],
+            {(None,), (b"A",), (b"B",), (b"A\x00",), (b"B\x00",)})
 
     def test_listing_observes_names_without_contents(self):
         oplog = _log({"dirs": ["d"], "files": {"d/a": {"hex": "41"}}}, [

@@ -502,23 +502,35 @@ def _combined(strict, relaxed):
 
 def _golden(path):
     with Path(path).open("r", encoding="utf-8") as stream:
-        golden = json.load(stream)
-    savers = golden["savers"]
+        return json.load(stream)
+
+
+def _check_golden(golden):
     columns = []
-    for saver in savers:
-        atomicity = {
-            "strict": _column(saver, "atomicity", "strict", False),
-            "relaxed": _column(saver, "atomicity", "relaxed", False),
-            "relaxed_torn": _column(saver, "atomicity", "relaxed", True),
-        }
-        durability = {model: _column(saver, "durability", model, False)
-                      for model in ("strict", "relaxed")}
-        combined_a = _combined(atomicity["strict"], atomicity["relaxed"])
-        combined_d = _combined(durability["strict"], durability["relaxed"])
-        actual = {"atomicity": {**atomicity, "verdict": combined_a},
-                  "durability": {**durability, "verdict": combined_d}}
+    matches = True
+    for saver in golden["savers"]:
+        actual = {}
+        for property_name in ("atomicity", "durability"):
+            values = {
+                model + ("_torn" if torn else ""): _column(
+                    saver, property_name, model, torn)
+                for model in ("strict", "relaxed")
+                for torn in (False, True)
+            }
+            values["verdict"] = _combined(values["strict"], values["relaxed"])
+            values["verdict_torn"] = _combined(values["strict_torn"],
+                                                values["relaxed_torn"])
+            actual[property_name] = values
         columns.append((saver["id"], actual))
-    return golden, columns
+        if actual != saver["expected"]:
+            matches = False
+    return matches, columns
+
+
+def _evaluate_golden(golden):
+    """Return whether every computed golden verdict field matches."""
+    matches, _ = _check_golden(golden)
+    return matches
 
 
 def main(argv=None):
@@ -526,21 +538,23 @@ def main(argv=None):
     parser.add_argument("--golden", required=True)
     args = parser.parse_args(argv)
     try:
-        golden, columns = _golden(args.golden)
+        golden = _golden(args.golden)
+        matches, columns = _check_golden(golden)
     except (OSError, ValueError, KeyError, TypeError, OpLogError, TooManyWorlds) as exc:
         print(f"reference enumerator: {exc}", file=sys.stderr)
         return 2
-    headings = ("saver", "A.strict", "A.relaxed", "A.relaxed_torn",
-                "D.strict", "D.relaxed", "A.verdict", "D.verdict")
+    headings = ("saver", "A.strict", "A.relaxed", "A.strict_torn",
+                "A.relaxed_torn", "A.verdict", "A.verdict_torn",
+                "D.strict", "D.relaxed", "D.strict_torn", "D.relaxed_torn",
+                "D.verdict", "D.verdict_torn")
     print("\t".join(headings))
-    matches = True
     for saver_id, actual in columns:
         a, d = actual["atomicity"], actual["durability"]
-        print("\t".join((saver_id, a["strict"], a["relaxed"], a["relaxed_torn"],
-                         d["strict"], d["relaxed"], a["verdict"], d["verdict"])))
-        expected = next(s["expected"] for s in golden["savers"] if s["id"] == saver_id)
-        if actual != expected:
-            matches = False
+        print("\t".join((saver_id,
+                         a["strict"], a["relaxed"], a["strict_torn"],
+                         a["relaxed_torn"], a["verdict"], a["verdict_torn"],
+                         d["strict"], d["relaxed"], d["strict_torn"],
+                         d["relaxed_torn"], d["verdict"], d["verdict_torn"])))
     return 0 if matches else 1
 
 
