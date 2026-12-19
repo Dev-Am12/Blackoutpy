@@ -354,26 +354,78 @@ class OpenEquivalenceTests(unittest.TestCase):
                         pass
                     self.assertEqual(virt_flags, real_flags)
 
-        # Verify default buffering=-1 uses VIRTUAL_BUFFER_SIZE: filling the buffer stays
-        # buffered; the next byte flushes the exact VIRTUAL_BUFFER_SIZE chunk.
+        # Default buffering=-1 must chunk exactly like a C BufferedWriter whose buffer is
+        # VIRTUAL_BUFFER_SIZE. CPython changed the rule for a write of exactly the buffer
+        # size between 3.12 and 3.13, so the expectation is measured live from a reference
+        # BufferedWriter on this interpreter instead of being hard-coded.
+        decided_size = 8192  # D-12; deliberately a literal, not the constant under test
+        self.assertEqual(VIRTUAL_BUFFER_SIZE, decided_size)
+        sequences = (
+            [decided_size - 1, 1],
+            [decided_size, 1],
+            [decided_size + 1, 1],
+            [100, decided_size, 100],
+        )
+        for sizes in sequences:
+            with self.subTest(writes=sizes):
+                expected = self._reference_raw_writes(decided_size, sizes)
+                self.assertEqual(self._virtual_raw_writes(sizes), expected)
+
+        # Control: a reference with half the buffer size chunks differently on at least one
+        # sequence, so the comparison above is sensitive to the buffer size.
+        self.assertTrue(
+            any(
+                self._reference_raw_writes(decided_size // 2, sizes)
+                != self._reference_raw_writes(decided_size, sizes)
+                for sizes in sequences
+            )
+        )
+
+    @staticmethod
+    def _reference_raw_writes(buffer_size, sizes):
+        """Return the raw write sizes (after each write, then after close) of a C BufferedWriter."""
+
+        class _Rec(io.RawIOBase):
+            def __init__(self):
+                self.sizes = []
+
+            def writable(self):
+                return True
+
+            def write(self, data):
+                self.sizes.append(len(data))
+                return len(data)
+
+        rec = _Rec()
+        writer = io.BufferedWriter(rec, buffer_size)
+        seen = []
+        for size in sizes:
+            writer.write(b"Z" * size)
+            seen.append(list(rec.sizes))
+        writer.close()
+        seen.append(list(rec.sizes))
+        return seen
+
+    @staticmethod
+    def _virtual_raw_writes(sizes):
+        """Return the same trace through open_virtual(buffering=-1) read from the Vfs log."""
         vfs = Vfs(files={"big": b""})
         fds = FakeFds(vfs)
-        with open_virtual(fds, "big", "wb", buffering=-1) as fh:
-            fh.write(b"Z" * VIRTUAL_BUFFER_SIZE)
-            self.assertEqual([c for c in vfs.oplog()["calls"] if c["call"] == "write"], [])
-            fh.write(b"!")
-            mid_writes = [
+
+        def logged():
+            return [
                 len(bytes.fromhex(c["data"]["hex"]))
                 for c in vfs.oplog()["calls"]
                 if c["call"] == "write"
             ]
-            self.assertEqual(mid_writes, [VIRTUAL_BUFFER_SIZE])
-        write_sizes = [
-            len(bytes.fromhex(c["data"]["hex"]))
-            for c in vfs.oplog()["calls"]
-            if c["call"] == "write"
-        ]
-        self.assertEqual(write_sizes, [VIRTUAL_BUFFER_SIZE, 1])
+
+        seen = []
+        with open_virtual(fds, "big", "wb", buffering=-1) as fh:
+            for size in sizes:
+                fh.write(b"Z" * size)
+                seen.append(logged())
+        seen.append(logged())
+        return seen
 
     def test_controls_catch_broken_raw_flags_and_buffer_class(self):
         """Ensure all four required mutant controls are caught by the comparisons."""

@@ -53,13 +53,16 @@ def _validate_open_flags(flags):
     if isinstance(flags, bool) or not isinstance(flags, int):
         raise TypeError(f"flags must be an int, got {type(flags).__name__}")
 
+    matched = []
     for name in REFUSED_FLAG_NAMES:
         bit = _flag_bit(name)
-        if bit and (flags & bit):
-            raise VfsUnsupportedError(
-                f"open flag {name} is not supported: it changes durability semantics "
-                "or is unmodelled"
-            )
+        if bit and (flags & bit) == bit:
+            matched.append(name)
+    if matched:
+        raise VfsUnsupportedError(
+            f"open flag {', '.join(matched)} is not supported: it changes durability "
+            "semantics or is unmodelled"
+        )
 
     harmless_mask = 0
     for name in HARMLESS_FLAG_NAMES:

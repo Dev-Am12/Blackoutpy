@@ -183,3 +183,21 @@ This file records real judgment calls made while building Blackoutpy, along with
 - **Alternatives rejected:**
   - Raising `PermissionError` or `UnsupportedCallError` on Windows for directory `os.open`: rejected because it would prevent checking POSIX-style savers like S5 on Windows machines and Windows CI.
 - **Consequences:** S5 records `fsyncdir` identically on Windows, macOS, and Linux. `blackoutpy/patch.py`'s module docstring discloses that directory descriptors are modelled on Windows even though the real OS does not support them.
+
+## D-20: Refused open flags match by full bit containment and name every alias
+
+- **Decision:** A refused flag (O_SYNC, O_DSYNC, O_RSYNC, O_DIRECT, O_NONBLOCK, O_TMPFILE) is reported only when all of its bits are set in the caller's flags, and the error names every refused flag whose bits are all present. A plain `O_DIRECTORY` open is therefore accepted on Linux, where `O_TMPFILE` contains the `O_DIRECTORY` bit, and `O_DSYNC` is named correctly where `O_SYNC` contains the `O_DSYNC` bit and `O_RSYNC` has the same value as `O_SYNC`.
+- **Context:** The first version tested `flags & bit` for each name in turn. It passed on Windows and macOS and failed on every Linux cell of CI, because several Linux flag constants overlap.
+- **Alternatives rejected:**
+  - Testing the flags in a different fixed order: rejected because aliases still make the first match arbitrary.
+  - Special-casing Linux with `sys.platform`: rejected because the same overlap can appear on other systems and the containment rule needs no platform knowledge.
+- **Consequences:** Messages can list more than one name for one flag value (for example `O_SYNC, O_DSYNC, O_RSYNC`), which is accurate. Tests use the flag names the host defines and never assume that two names differ.
+
+## D-21: Buffer chunking follows the interpreter's own C classes, and tests measure it live
+
+- **Decision:** The simulated buffer size stays the constant 8192 bytes (D-12), but the exact point at which CPython's `BufferedWriter` sends data to the raw layer is the interpreter's own rule. CPython 3.13 changed it for a single write of exactly the buffer size (3.11 and 3.12 keep it buffered; 3.13 and 3.14 write it through at once). Tests therefore compare against a reference `BufferedWriter` measured on the running interpreter, with the buffer size as a literal 8192, and never hard-code a chunk list for a boundary case.
+- **Context:** The first version of the C3 test hard-coded the 3.12 behaviour and failed on 3.13 and 3.14 in CI. The decision to fix the buffer size removes the dependence on the host block size, not on the interpreter version.
+- **Alternatives rejected:**
+  - Re-implementing the buffering rule in pure Python so that all versions agree: rejected because the project relies on CPython's real C classes (never `_pyio`) to decide when bytes reach the disk.
+  - Hard-coding per-version expectations: rejected because it would only restate the interpreter's behaviour and break on the next release.
+- **Consequences:** A save function that writes exactly 8192 bytes in one call can be chunked differently on Python 3.11 and 3.12 than on 3.13 and later, so a verdict is a statement about the code on the interpreter that ran it (reports print the Python version). The README names this limit.
