@@ -209,8 +209,6 @@ class FakeFds:
     def write(self, fd, data):
         """Write bytes-like data to file descriptor fd (at EOF in append mode)."""
         entry = self._get(fd)
-        if entry.is_dir:
-            raise _os_error(errno.EISDIR, entry.path)
         if not entry.writable:
             raise _os_error(errno.EBADF)
         offset = self._vfs.size(entry.inode) if entry.append else entry.position
@@ -222,7 +220,10 @@ class FakeFds:
         """Move fd's position relative to SEEK_SET, SEEK_CUR, or SEEK_END."""
         entry = self._get(fd)
         if entry.is_dir:
-            raise _os_error(errno.EISDIR, entry.path)
+            raise VfsUnsupportedError(
+                "lseek on a directory descriptor is not supported: real systems return a "
+                "position or EINVAL depending on the filesystem; fsync the directory instead"
+            )
         if isinstance(pos, bool) or not isinstance(pos, int):
             raise TypeError(f"pos must be an int, got {type(pos).__name__}")
         if whence == os.SEEK_SET:

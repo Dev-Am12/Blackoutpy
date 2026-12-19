@@ -308,3 +308,12 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Using POSIX-only single-quoted JSON in `JUDGES.md`: rejected because Windows PowerShell 5.1 strips unescaped inner double quotes when calling native executables.
   - Running `python -m unittest` inside `tests/test_docs_commands.py`: rejected because it would recurse indefinitely; CI runs the test suite directly.
 - **Consequences:** Both docs stay aligned with the real CLI output, stay within 120 characters per prose line, and avoid referencing private planning files.
+
+## D-34: Directory descriptors follow POSIX for write and are refused for lseek
+
+- **Decision:** `os.write` on a read-only directory descriptor raises `EBADF` (the access-mode check comes first), exactly as POSIX systems do. `os.lseek` on a directory descriptor is refused with a named `VfsUnsupportedError`, and the conformance generator never produces it.
+- **Context:** The 300-program conformance run (D-30) was green on Windows, where directory descriptors cannot be opened, and failed on every Linux and macOS cell. The simulator answered `EISDIR` for both calls. The real systems answer `EBADF` for a write; for `lseek` they return a position or `EINVAL` depending on the call and the filesystem.
+- **Alternatives rejected:**
+  - Mimicking one filesystem's `lseek` answer on a directory: rejected because the real answer differs between filesystems and between whence values, so any choice would be an unchecked approximation.
+  - Recording the directory `lseek` as a known divergence: rejected because it is a simulator choice, not a platform quirk, and a refusal tells the user the truth.
+- **Consequences:** A save function that seeks a directory descriptor gets a clear refusal. The unit test for directory descriptors now states the POSIX errors and points at the conformance comparison as the authority. One mutant control needed more programs (400) because the generator's random stream shifted.

@@ -216,7 +216,10 @@ def _candidate_step(rng, next_slot, next_fd, known_files, open_streams, open_fds
         return _gen_stream_step(rng, slot, is_bin)
     if pick == "fd":
         fd_slot = rng.choice(sorted(open_fds))
-        return _gen_fd_step(rng, fd_slot)
+        step = _gen_fd_step(rng, fd_slot)
+        if step["op"] == "os_lseek" and open_fds[fd_slot] in DIR_NAMES:
+            return {"op": "os_close", "fd": fd_slot}
+        return step
     return _gen_namespace_step(rng, known_files)
 
 

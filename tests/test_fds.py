@@ -116,13 +116,19 @@ class FakeFdsTests(unittest.TestCase):
         fd_sub = fds.open_path("d", os.O_RDONLY)
         fds.fsync(fd_root)
         fds.fdatasync(fd_sub)
-        for bad_op in (
-            lambda: fds.read(fd_sub, 1),
-            lambda: fds.write(fd_sub, b"x"),
+        # POSIX answers: read on a directory is EISDIR; write on a read-only descriptor is
+        # EBADF. tests/test_conformance_quick.py compares both with the real OS on POSIX.
+        for bad_op, expected in (
+            (lambda: fds.read(fd_sub, 1), errno.EISDIR),
+            (lambda: fds.write(fd_sub, b"x"), errno.EBADF),
         ):
             with self.assertRaises(OSError) as ctx:
                 bad_op()
-            self.assertEqual(ctx.exception.errno, errno.EISDIR)
+            self.assertEqual(ctx.exception.errno, expected)
+        # lseek on a directory is filesystem-dependent on real systems: refused by name.
+        with self.assertRaises(VfsUnsupportedError) as ctx:
+            fds.lseek(fd_sub, 0, os.SEEK_SET)
+        self.assertIn("lseek", str(ctx.exception))
         fds.close(fd_root)
         fds.close(fd_sub)
         calls = vfs.oplog()["calls"]

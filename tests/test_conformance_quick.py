@@ -1,6 +1,7 @@
 """Quick acceptance and control tests for tools/conformance.py."""
 
 import json
+import random
 import os
 from pathlib import Path
 import subprocess
@@ -35,6 +36,43 @@ class ConformanceQuickTests(unittest.TestCase):
         )
         self.assertIn("platform", summary)
         self.assertIn("excluded_steps", summary)
+
+    @unittest.skipUnless(os.name == "posix", "directory descriptors cannot be opened on Windows")
+    def test_F_directory_descriptor_io_matches_real_posix(self):
+        """Read and write on a read-only directory descriptor give the same errors as the OS."""
+        for root in ("d", ""):
+            opened = {"op": "os_open", "fd": 0, "path": root, "flags": ["O_RDONLY"]}
+            for tail in (
+                {"op": "os_write", "fd": 0, "data": {"hex": "6162"}},
+                {"op": "os_write", "fd": 0, "data": {"hex": ""}},
+                {"op": "os_read", "fd": 0, "n": 4},
+                {"op": "os_fsync", "fd": 0},
+            ):
+                with self.subTest(root=root, step=tail["op"]):
+                    _, divergence = cp.compare_program([opened, tail])
+                    self.assertIsNone(divergence)
+
+    def test_G_generator_never_seeks_a_directory_descriptor(self):
+        """Seeking a directory is filesystem-dependent, so no program may contain it."""
+
+        def seeks_a_directory(steps):
+            dir_fds = set()
+            for step in steps:
+                if step["op"] == "os_open" and step["path"] in cp.DIR_NAMES:
+                    dir_fds.add(step["fd"])
+                if step["op"] == "os_lseek" and step["fd"] in dir_fds:
+                    return True
+            return False
+
+        control = [
+            {"op": "os_open", "fd": 0, "path": "d", "flags": ["O_RDONLY"]},
+            {"op": "os_lseek", "fd": 0, "pos": 0, "whence": 0},
+        ]
+        self.assertTrue(seeks_a_directory(control))
+        rng = random.Random(20261219)
+        for _ in range(400):
+            steps, _ = cp.generate_program(rng, is_windows=os.name == "nt")
+            self.assertFalse(seeks_a_directory(steps), msg=steps)
 
     def test_B_control_open_w_no_truncate_caught(self):
         """Control: dropping O_TRUNC for 'w' must diverge within 150 programs and shrink <=8."""
@@ -96,6 +134,8 @@ class ConformanceQuickTests(unittest.TestCase):
 
     def test_B_control_write_past_eof_no_zero_fill_caught(self):
         """Control: write past EOF without zero-filling must diverge and shrink <=8."""
+        # 400 programs: the generator's random stream shifts whenever a step kind changes,
+        # and this mutant needs a seek past the end followed by a write.
         orig_write = vfs_mod.Vfs.write
 
         def bad_write(self, inode, offset, data):
@@ -106,7 +146,7 @@ class ConformanceQuickTests(unittest.TestCase):
 
         with mock.patch.object(vfs_mod.Vfs, "write", bad_write):
             summary = conformance.run_conformance(
-                programs=150, seed=20261219, stop_on_unexpected=True
+                programs=400, seed=20261219, stop_on_unexpected=True
             )
         self.assertTrue(summary["unexpected_divergences"], msg="missed no-zero-fill gap bug")
         shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
