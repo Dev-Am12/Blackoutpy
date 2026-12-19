@@ -1,7 +1,6 @@
 """Differential harness comparing blackoutpy.enumerate against tools/ref_enumerator.py."""
 
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 import platform
@@ -15,13 +14,13 @@ if str(REPO_ROOT) not in sys.path:
 
 import blackoutpy.enumerate as prod_enum  # noqa: E402
 from blackoutpy.model import ABSENT, load_oplog, split_path  # noqa: E402
+from tools import ref_enumerator  # noqa: E402
 
 
 DEFAULT_SEED = 20261219
 QUICK_LOGS = 1000
 FULL_LOGS = 5000
 EVIDENCE_PATH = REPO_ROOT / "evidence" / "ref_diff_full.json"
-REF_PATH = REPO_ROOT / "tools" / "ref_enumerator.py"
 
 WRITE_SIZES = (1, 3, 600, 1100)
 WRITE_OFFSETS = (0, 100, 400, 510, 512, 1020)
@@ -30,16 +29,6 @@ PROFILES = ("mixed", "namespace")
 NAMESPACE_CALLS = ("rename", "mkdir", "unlink", "rmdir", "fsyncdir", "create")
 OTHER_CALLS = ("write", "truncate", "fsync", "fdatasync", "ack")
 CALL_VOCAB = NAMESPACE_CALLS + OTHER_CALLS
-
-
-def _load_reference_module():
-    """Load tools/ref_enumerator.py via importlib so stdlib-only check stays clean."""
-    spec = importlib.util.spec_from_file_location("ref_enumerator", REF_PATH)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Could not load {REF_PATH}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _rand_bytes(rng, length):
@@ -290,7 +279,7 @@ def run_diff(num_logs, seed=DEFAULT_SEED, *, ref_mod=None, profile=None):
     """Compare production enumerate_log (pruning on) against ref_enumerator per crash point."""
     if profile is not None and profile not in PROFILES:
         raise ValueError(f"unknown profile {profile!r}; expected one of {PROFILES}")
-    reference = _load_reference_module() if ref_mod is None else ref_mod
+    reference = ref_enumerator if ref_mod is None else ref_mod
     rng = random.Random(seed)
     crash_points = 0
     differences = 0

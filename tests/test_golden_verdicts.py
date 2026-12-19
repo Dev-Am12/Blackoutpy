@@ -1,6 +1,5 @@
 """Golden verdict verification and seeded subset property tests."""
 
-import importlib.util
 import json
 from pathlib import Path
 import random
@@ -8,21 +7,11 @@ import unittest
 
 from blackoutpy.model import ABSENT, load_oplog
 from blackoutpy.worlds import acked_tokens, list_worlds, observe, observed_images
+import gallery_checkers
 
 
 TESTS_DIR = Path(__file__).resolve().parent
 GOLDEN_PATH = TESTS_DIR / "golden_verdicts.json"
-CHECKERS_PATH = TESTS_DIR / "gallery_checkers.py"
-
-
-def _load_gallery_checkers():
-    """Load tests/gallery_checkers.py via importlib to satisfy stdlib-only check."""
-    spec = importlib.util.spec_from_file_location("gallery_checkers", CHECKERS_PATH)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Could not load {CHECKERS_PATH}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _combine_verdict(strict_v, relaxed_v):
@@ -121,14 +110,13 @@ class GoldenVerdictTests(unittest.TestCase):
 
     def test_all_golden_savers_match_expected_verdicts(self):
         """Run S1..S9 across strict, relaxed, strict+torn, and relaxed+torn and check every field."""
-        checkers = _load_gallery_checkers()
         data = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
         for saver in data["savers"]:
             with self.subTest(saver=saver["id"]):
-                a_strict, d_strict = _evaluate_saver(checkers, saver, "strict", False)
-                a_relaxed, d_relaxed = _evaluate_saver(checkers, saver, "relaxed", False)
-                a_strict_torn, d_strict_torn = _evaluate_saver(checkers, saver, "strict", True)
-                a_relaxed_torn, d_relaxed_torn = _evaluate_saver(checkers, saver, "relaxed", True)
+                a_strict, d_strict = _evaluate_saver(gallery_checkers, saver, "strict", False)
+                a_relaxed, d_relaxed = _evaluate_saver(gallery_checkers, saver, "relaxed", False)
+                a_strict_torn, d_strict_torn = _evaluate_saver(gallery_checkers, saver, "strict", True)
+                a_relaxed_torn, d_relaxed_torn = _evaluate_saver(gallery_checkers, saver, "relaxed", True)
 
                 actual = {
                     "atomicity": {

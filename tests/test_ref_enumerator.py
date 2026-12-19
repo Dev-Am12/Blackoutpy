@@ -2,7 +2,6 @@
 
 import copy
 import contextlib
-import importlib.util
 import io
 import itertools
 import json
@@ -13,11 +12,9 @@ import zlib
 from pathlib import Path
 from unittest.mock import patch
 
+from tools import ref_enumerator
+
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location(
-    "ref_enumerator", ROOT / "tools" / "ref_enumerator.py")
-ref_enumerator = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(ref_enumerator)
 
 
 def _bytes(value):

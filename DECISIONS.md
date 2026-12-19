@@ -25,11 +25,11 @@ This file records real judgment calls made while building Blackoutpy, along with
 ## D-02: Require Python 3.11 or newer with a version guard that exits 2
 
 - **Decision:** Support Python 3.11 and newer, and place a version guard at the top of `blackoutpy/__init__.py` written in Python 3.8-parseable syntax that writes a clear message to `sys.stderr` and exits with code 2 on older interpreters.
-- **Context:** Blackoutpy relies on standard-library features introduced in Python 3.11, including `sys.stdlib_module_names` (added in 3.10) and modern interpreter behavior covered by the CI matrix. Running on an older Python would otherwise raise obscure syntax or attribute errors instead of a clean usage error.
+- **Context:** Python 3.11 is the oldest release chosen for support; the code does not rely on any 3.11-only feature (`sys.stdlib_module_names` was added in Python 3.10), and the CI matrix covers Python 3.11 through 3.14. Running on an older Python would otherwise fail unpredictably instead of printing a clear usage error.
 - **Alternatives rejected:**
-  - Supporting Python 3.8 to 3.10: rejected because it widens the compatibility surface and prevents using current standard-library features directly.
+  - Supporting Python 3.8 to 3.10: rejected because it widens the compatibility surface beyond the CI matrix.
   - Letting imports fail naturally with `SyntaxError` or `AttributeError`: rejected because exit code 2 with a clear message naming the running version and minimum requirement avoids confusing tracebacks.
-  - Guarding with a runtime check written in 3.11+ syntax: rejected because an older interpreter would fail while parsing the guard itself before printing the message.
+  - Guarding with a runtime check written in newer syntax: rejected because an older interpreter would fail while parsing the guard itself before printing the message.
 - **Consequences:** `blackoutpy/__init__.py` must stay parseable by Python 3.8, which `tests/test_version_guard.py` checks with `ast.parse(..., feature_version=(3, 8))`. Older interpreters exit with code 2 and a one-line message on stderr.
 
 ## D-03: Write the specification before code; treat the throwaway cross-check as non-independent
@@ -86,3 +86,12 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Simply raising the random log count on the original mixed generator: rejected because it increases runtime while still under-sampling the exact namespace-interaction shapes that expose ordering bugs.
   - Replacing the mixed generator completely with a namespace-only generator: rejected because the mixed profile exercises writes, truncates, sector-boundary tears, and `fsync` failures more heavily.
 - **Consequences:** Differential runs exercise both data-heavy and namespace-heavy crash patterns under deterministic seeds, and the control test proves the quick harness can still detect a regression to tuple-order application.
+
+## D-09: Allow first-party imports in tools/check_stdlib_only.py
+
+- **Decision:** Treat a top-level import as first-party (allowed) in `tools/check_stdlib_only.py` when it names a `.py` file or directory present directly inside any scanned root (`blackoutpy/`, `tools/`, `tests/`) or the repository root. Unknown and third-party names remain violations.
+- **Context:** Several tests and tools used `importlib.util.spec_from_file_location` solely to avoid being flagged when importing sibling test helpers or modules under `tools/`.
+- **Alternatives rejected:**
+  - Keeping the `importlib.util.spec_from_file_location` loader workaround: rejected because it obscures ordinary Python imports and adds unnecessary boilerplate in files reviewers read.
+  - Hard-coding a static allowlist of module names inside `tools/check_stdlib_only.py`: rejected because every new helper or tool file would require updating the checker manually.
+- **Consequences:** Tests and tools use ordinary imports (`import gallery_checkers`, `from tools import diff_reference`), while `tools/check_stdlib_only.py` continues to reject third-party and nonexistent module names.

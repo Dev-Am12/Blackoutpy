@@ -1,7 +1,5 @@
 """Tests for blackoutpy.observe and blackoutpy.enumerate (docs/MODEL.md sections 7-8)."""
 
-import importlib.util
-from pathlib import Path
 import unittest
 
 from blackoutpy.enumerate import (
@@ -16,20 +14,7 @@ from blackoutpy.enumerate import (
 )
 from blackoutpy.model import ABSENT, load_oplog
 from blackoutpy.observe import classify_pruning, reachable_inodes
-
-
-TESTS_DIR = Path(__file__).resolve().parent
-SCENARIOS_PATH = TESTS_DIR / "test_model_scenarios.py"
-
-
-def _load_scenarios():
-    """Load scenario table from tests/test_model_scenarios.py via importlib."""
-    spec = importlib.util.spec_from_file_location("model_scenarios_mod", SCENARIOS_PATH)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Could not load {SCENARIOS_PATH}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module._scenarios()
+import test_model_scenarios
 
 
 def _hex(data):
@@ -92,7 +77,7 @@ class EnumerateTests(unittest.TestCase):
 
     def test_requirement_p_all_scenarios_match_pruned_and_unpruned_M7_9(self):
         """Ensure pruning on and off yield identical image sets for every scenario."""
-        for name, setup, calls, model, torn, k, observes, expected in _load_scenarios():
+        for name, setup, calls, model, torn, k, observes, expected in test_model_scenarios._scenarios():
             with self.subTest(scenario=name):
                 log = load_oplog({"setup": setup, "calls": calls})
                 unpruned = enumerate_crash_point(
@@ -106,7 +91,7 @@ class EnumerateTests(unittest.TestCase):
 
     def test_pruner_mutants_fail_requirement_p_M7_8_M7_9(self):
         """Ensure mutants that prune everything or skip rename targets violate Req P."""
-        scenarios = _load_scenarios()
+        scenarios = test_model_scenarios._scenarios()
         any_everything_diff = False
         for _, setup, calls, model, torn, k, observes, _ in scenarios:
             log = load_oplog({"setup": setup, "calls": calls})
