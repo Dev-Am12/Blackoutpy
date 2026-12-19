@@ -1,0 +1,182 @@
+"""Verify commands, demo snippet, hygiene, and line length in README.md and JUDGES.md."""
+
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import unittest
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+README_PATH = REPO_ROOT / "README.md"
+JUDGES_PATH = REPO_ROOT / "JUDGES.md"
+
+_FORBIDDEN_SUBSTRINGS = ("PLAN.md", "CONTEXT_PACK.md", "STARTER_PROMPTS.md", "Draft 3")
+_CMD_RE = re.compile(r"^\$ (.+?)\s+# exit (\d+)$")
+
+_POWERSHELL_EQUIVALENTS = {
+    "python -m blackoutpy demo": ["-m", "blackoutpy", "demo"],
+    "python -m blackoutpy corpus": ["-m", "blackoutpy", "corpus"],
+    (
+        "python -m blackoutpy check examples/gallery.py:s1_save load "
+        """--old '{\\"a\\": 1}' --new '{\\"a\\": 2}'"""
+    ): [
+        "-m", "blackoutpy", "check", "examples/gallery.py:s1_save", "load",
+        "--old", '{"a": 1}', "--new", '{"a": 2}',
+    ],
+    (
+        "python -m blackoutpy check examples/gallery.py:s5_save load "
+        """--old '{\\"a\\": 1}' --new '{\\"a\\": 2}'"""
+    ): [
+        "-m", "blackoutpy", "check", "examples/gallery.py:s5_save", "load",
+        "--old", '{"a": 1}', "--new", '{"a": 2}',
+    ],
+    "python -m unittest discover -s tests": ["-m", "unittest", "discover", "-s", "tests"],
+}
+
+
+def _parse_blocks(markdown_text):
+    """Return list of (prev_heading_or_label, info_string, lines) for fenced blocks."""
+    blocks = []
+    lines = markdown_text.splitlines()
+    in_fence = False
+    info = ""
+    context = ""
+    current = []
+    for idx, line in enumerate(lines):
+        if not in_fence:
+            if line.startswith("```"):
+                in_fence = True
+                info = line[3:].strip()
+                context = "\n".join(lines[max(0, idx - 3) : idx]).lower()
+                current = []
+        else:
+            if line.strip() == "```":
+                blocks.append((context, info, current))
+                in_fence = False
+            else:
+                current.append(line)
+    return blocks
+
+
+def _check_prose_rules(text):
+    """Check forbidden strings, 120-char line limit outside fences, and stray '$ ' lines."""
+    errors = []
+    for token in _FORBIDDEN_SUBSTRINGS:
+        if token in text:
+            errors.append(f"forbidden reference {token!r}")
+    in_fence = False
+    info = ""
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        if not in_fence and line.startswith("```"):
+            in_fence = True
+            info = line[3:].strip()
+            continue
+        if in_fence and line.strip() == "```":
+            in_fence = False
+            info = ""
+            continue
+        if not in_fence and len(line) > 120:
+            errors.append(f"line {lineno} exceeds 120 chars ({len(line)})")
+        if line.startswith("$ ") and not (in_fence and info == "text"):
+            errors.append(f"line {lineno} starts with '$ ' outside a ```text block")
+    return errors
+
+
+def _extract_section_blocks(markdown_text, heading):
+    """Return fenced ```text blocks inside the given '## heading' section."""
+    parts = re.split(r"(?m)^## ", markdown_text)
+    for part in parts[1:]:
+        title, _, body = part.partition("\n")
+        if title.strip() == heading:
+            return [lines for _, info, lines in _parse_blocks(body) if info == "text"]
+    return []
+
+
+def _to_argv(cmd_text, is_powershell):
+    """Convert a documented command line into a subprocess argument list."""
+    if is_powershell:
+        if cmd_text not in _POWERSHELL_EQUIVALENTS:
+            raise AssertionError(f"unmapped PowerShell command in docs: {cmd_text!r}")
+        return [sys.executable, *_POWERSHELL_EQUIVALENTS[cmd_text]]
+    tokens = shlex.split(cmd_text, posix=True)
+    if tokens and tokens[0] == "python":
+        tokens[0] = sys.executable
+    return tokens
+
+
+def _run_cmd(argv):
+    return subprocess.run(
+        argv,
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+
+
+class DocsCommandsTests(unittest.TestCase):
+    """Verify README.md and JUDGES.md commands, output snippet, and prose rules."""
+
+    def test_docs_exist_and_follow_prose_rules(self):
+        """Ensure README.md and JUDGES.md exist, stay <=120 chars/line, and leak no private files."""
+        self.assertTrue(README_PATH.is_file(), msg="README.md missing")
+        self.assertTrue(JUDGES_PATH.is_file(), msg="JUDGES.md missing")
+        for path in (README_PATH, JUDGES_PATH):
+            with self.subTest(doc=path.name):
+                errors = _check_prose_rules(path.read_text(encoding="utf-8"))
+                self.assertEqual(errors, [], msg=f"{path.name}: {errors}")
+
+    def test_readme_run_it_matches_real_demo(self):
+        """Ensure README 'Run it' output snippet matches real demo title and five saver rows."""
+        readme = README_PATH.read_text(encoding="utf-8")
+        blocks = _extract_section_blocks(readme, "Run it")
+        self.assertGreaterEqual(len(blocks), 2, msg="expected command and output text blocks in Run it")
+        shown = [line for line in blocks[1] if line.strip()]
+        proc = _run_cmd([sys.executable, "-m", "blackoutpy", "demo"])
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr.decode("utf-8", "replace"))
+        actual_all = proc.stdout.decode("utf-8", "replace").splitlines()
+        actual = [line for line in actual_all[:9] if line.strip()]
+        self.assertGreaterEqual(len(actual), 7)
+        self.assertEqual(shown[:7], actual[:7])
+
+    def test_all_documented_commands_match_exit_codes(self):
+        """Run every '$ ... # exit N' line in README.md and JUDGES.md (except nested unittest)."""
+        seen_unittest = False
+        ran_count = 0
+        for path in (README_PATH, JUDGES_PATH):
+            text = path.read_text(encoding="utf-8")
+            for context, info, lines in _parse_blocks(text):
+                if info != "text":
+                    continue
+                is_ps = "powershell" in context
+                for line in lines:
+                    match = _CMD_RE.match(line)
+                    if not match:
+                        continue
+                    cmd_text, expected_str = match.group(1), match.group(2)
+                    expected = int(expected_str)
+                    argv = _to_argv(cmd_text, is_ps)
+                    if argv[1:4] == ["-m", "unittest", "discover"]:
+                        seen_unittest = True
+                        self.assertEqual(expected, 0)
+                        continue
+                    with self.subTest(doc=path.name, ps=is_ps, cmd=cmd_text):
+                        proc = _run_cmd(argv)
+                        self.assertEqual(
+                            proc.returncode,
+                            expected,
+                            msg=(
+                                f"expected exit {expected}, got {proc.returncode}\n"
+                                f"stdout: {proc.stdout.decode('utf-8', 'replace')}\n"
+                                f"stderr: {proc.stderr.decode('utf-8', 'replace')}"
+                            ),
+                        )
+                        ran_count += 1
+        self.assertTrue(seen_unittest, msg="expected python -m unittest discover -s tests line")
+        self.assertGreaterEqual(ran_count, 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

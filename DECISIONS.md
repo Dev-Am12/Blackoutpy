@@ -298,3 +298,13 @@ This file records real judgment calls made while building Blackoutpy, along with
   - Listing the mismatch in `KNOWN_DIVERGENCES`: rejected because it was a genuine simulator bug affecting every platform, not a host quirk.
   - Checking mode in `FakeFds`: rejected because `os.read`/`os.write` legitimately raise `OSError(EBADF)` on bad access modes; only the `io.FileIO`-level wrapper raises `UnsupportedOperation`.
 - **Consequences:** `VirtualRaw` now matches `io.FileIO` on unbuffered mode errors across all platforms, while `FakeFds` keeps POSIX `EBADF` for raw descriptor calls.
+
+## D-33: Executable documentation commands in README.md and JUDGES.md
+
+- **Decision:** Keep the first public `README.md` and `JUDGES.md` grounded solely in features that exist today, mark runnable commands with a leading `$ ` and trailing `# exit <code>` only inside fenced `text` blocks (providing both POSIX and PowerShell quoting in `JUDGES.md`), and verify them automatically in `tests/test_docs_commands.py` (skipping the recursive `python -m unittest` invocation while asserting its presence).
+- **Context:** Every claim in the documentation needs a verifiable command, and judges run on Linux, macOS, and Windows PowerShell.
+- **Alternatives rejected:**
+  - Leaving documentation unchecked by tests: rejected because CLI syntax or demo output could drift silently.
+  - Using POSIX-only single-quoted JSON in `JUDGES.md`: rejected because Windows PowerShell 5.1 strips unescaped inner double quotes when calling native executables.
+  - Running `python -m unittest` inside `tests/test_docs_commands.py`: rejected because it would recurse indefinitely; CI runs the test suite directly.
+- **Consequences:** Both docs stay aligned with the real CLI output, stay within 120 characters per prose line, and avoid referencing private planning files.

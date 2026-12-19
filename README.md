@@ -1,18 +1,152 @@
 # Blackoutpy
 
-Blackoutpy will pretend the power was cut at every moment of file-saving code and check the result.
+Blackoutpy pretends the power was cut at every moment of Python file-saving code, enumerates the disk states its
+stated model allows, checks your invariant on each one, and reports the smallest failing timeline with a replay token.
 
-Discipline: Precision lane, Code Olympics Winter 2026
+## Discipline
 
-Status: Work in progress during the event window
+Precision lane, Code Olympics Winter 2026.
 
-## Run tests
+## Run it
+
+Run the built-in gallery demonstration (requires Python 3.11 or newer, nothing to install):
 
 ```text
-python -m unittest discover -s tests
+$ python -m blackoutpy demo   # exit 0
 ```
 
-## Documentation
+You will see a five-row summary table followed by the full failing timeline for `S1`:
 
-- [docs/MODEL.md](docs/MODEL.md)
-- [AGENTS.md](AGENTS.md)
+```text
+Blackoutpy demo: five ways to save a settings file, power cut at every moment
+
+  saver                                           atomicity              durability
+  S1 naive overwrite                              UNSAFE                 UNSAFE
+  S2 overwrite plus flush                         UNSAFE                 UNSAFE
+  S3 temp file plus rename, no fsync              DEPENDS ON FILESYSTEM  UNSAFE
+  S4 temp file, fsync file, rename, no dir fsync  SAFE                   UNSAFE
+  S5 temp file, fsync file, rename, fsync dir     SAFE                   SAFE
+```
+
+## Check your own save function
+
+Pass a `save` and `load` function along with JSON values for the old and new state:
+
+```text
+$ python -m blackoutpy check examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}'   # exit 1
+```
+
+On Windows PowerShell 5.1, escape the inner double quotes:
+
+```text
+$ python -m blackoutpy check examples/gallery.py:s1_save load --old '{\"a\": 1}' --new '{\"a\": 2}'   # exit 1
+```
+
+Add `--model strict`, `--model relaxed`, `--torn`, `--order value,path`, `--seed N`, or `--out FILE` as needed.
+
+Exit codes:
+
+- `0`: no failing world found under the selected model(s)
+- `1`: a failing world was found under any selected model (`DEPENDS ON FILESYSTEM` counts as `1`)
+- `2`: tool, workload, or usage error (never prints a traceback for user mistakes)
+
+## What it checks
+
+`check_saver` evaluates two properties:
+
+- **ATOMICITY**: after any crash point, `load()` returns a value equal to either `old` or `new`.
+- **DURABILITY**: after the saver has acknowledged success, `load()` returns a value equal to `new`.
+
+Two persistence models run by default:
+
+- **strict**: pending operations persist as a prefix in program order, and every operation up to the last successful
+  barrier persists. It represents an optimistic ordered-journal filesystem.
+- **relaxed**: every forced operation persists, plus any subset of the remaining unforced operations in emission
+  order (atomic rename groups stay whole). It represents a pessimistic filesystem where data, size, and directory
+  updates can reorder independently.
+
+Torn 512-byte sector writes are off by default; pass `--torn` to enable them.
+
+Verdicts:
+
+- `SAFE`: passed both models in an exhaustive search.
+- `DEPENDS ON FILESYSTEM`: passed `strict`, failed `relaxed`.
+- `UNSAFE`: failed `strict` (and therefore also fails `relaxed`).
+- `NO FAILURE FOUND in N sampled worlds (not a proof)`: sampled search exceeded 16,384 worlds at one or more crash
+  points and found no failure; it is never labelled `SAFE`.
+
+## What this does not prove
+
+- Both enumerators were derived from the same specification (`docs/MODEL.md`), so agreement proves the code matches
+  the specification, not that the specification matches real disks.
+- The strict model is the optimistic ordered-journal model; the relaxed model is the pessimistic one; real
+  filesystems lie between them.
+- A rename between two directories is treated as one atomic group that is forced as a whole if either directory is
+  synced; this can only hide the state of the source name, never the target.
+- Directory durability verdicts are statements about the POSIX model; real Windows has no documented way for a program
+  to flush a directory. The simulator accepts directory descriptors on every platform, so a save function that skips
+  the directory flush on Windows with an `os.name` check will be checked without it there.
+- The tool checks the code you give it; it does not look at your disk.
+- How a buffered write is split into operations follows the interpreter's own buffered writer, which changed for a
+  single write of exactly the buffer size in Python 3.13, so a verdict is a statement about your code on the
+  interpreter that ran it; every report prints the Python version.
+
+## Not handled
+
+- Threads and signals.
+- `mmap`.
+- Subprocesses.
+- `sqlite3`.
+- Hard links and symlinks (`os.link` and `os.symlink` raise `UnsupportedCallError`).
+- Permissions, ownership, and timestamps.
+- Directory renames (refused with `VfsUnsupportedError` naming the operation).
+- Disk-full errors.
+- Crashes during recovery.
+- `pathlib`, `tempfile`, and `shutil` (not yet supported in full): today `pathlib.Path.write_bytes` routes through
+  `open()` while `pathlib.Path.exists()` and `os.path.exists()` are not intercepted and return `False` on virtual
+  files; `tempfile.NamedTemporaryFile` and `tempfile.mkstemp` generate random names and fail with
+  `NondeterminismError`; plain `shutil.copyfile` and `shutil.move` work on regular files where `os.sendfile` and
+  `os.copy_file_range` are absent, while those copy helpers are refused where present.
+- `fsync` failure (`EIO`) is not injected yet during `run_recorded` or CLI runs.
+- Save functions that read files other than through the supported intercepted calls (`open`, `io.open`, `os.open`,
+  `os.read`, `os.write`, `os.lseek`, `os.fsync`, `os.fdatasync`, `os.replace`, `os.rename`, `os.unlink`, `os.remove`,
+  `os.mkdir`, `os.rmdir`).
+
+## Decisions
+
+- Standard library only: no third-party dependencies ([DECISIONS.md#d-01](DECISIONS.md#d-01-standard-library-only)).
+- Two models bracketing real filesystems, with torn writes off by default
+  ([DECISIONS.md#d-22](DECISIONS.md#d-22-default-to-both-strict-and-relaxed-with-torn-writes-off)).
+- `SAFE` only when exhaustive; sampled searches never report `SAFE`
+  ([DECISIONS.md#d-06](DECISIONS.md#d-06-compare-world-counts-against-the-exhaustive-threshold-after-pruning-m73)).
+- Refuse unmodelled calls rather than approximate them silently
+  ([DECISIONS.md#d-18](DECISIONS.md#d-18-record-only-successful-calls-and-refuse-unmodelled-calls-loudly)).
+- The model is specified in [docs/MODEL.md](docs/MODEL.md) and checked by a second independent enumerator
+  (entry `D-03` in [DECISIONS.md](DECISIONS.md)).
+
+## Use of AI
+
+The specification, plan, and review were done with Claude (Anthropic). The code was written by coding agents
+(Gemini 4 Hydrogen and GPT 6 Luna) working under the rules in [AGENTS.md](AGENTS.md). The author chose the project,
+the lane, the model's rules, and every product decision, ran every verification command, and reviewed the code of
+each step against the specification. [DECISIONS.md](DECISIONS.md) records the judgment calls. The specification was
+written before the code, and an independent second enumerator, written from the specification alone by a separate
+agent session, is compared with the production one on thousands of random logs.
+
+## Layout
+
+- `.github/` — GitHub Actions CI workflow running tests, stdlib-only check, and conformance on eight matrix cells.
+- `blackoutpy/` — the standard-library-only package (model, enumerator, VFS, interception, front door, CLI).
+- `docs/` — the formal specification (`MODEL.md`).
+- `evidence/` — committed outputs generated by tools in `tools/`.
+- `examples/` — the five example JSON savers (`gallery.py`, `S1` to `S5`).
+- `tests/` — `unittest` suite covering the model, enumerator, VFS, interception, CLI, conformance, and docs.
+- `tools/` — reference enumerator, differential harnesses, conformance tool, and stdlib-only checker.
+
+## Tests
+
+```text
+$ python -m unittest discover -s tests   # exit 0
+```
+
+See [JUDGES.md](JUDGES.md) for a five-minute walkthrough.
