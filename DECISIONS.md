@@ -588,6 +588,16 @@ Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks wh
   - Creating an empty `DIR` when all checks pass: rejected so passing runs leave the real filesystem untouched.
 - **Consequences:** Failing runs produce inspectable `atomicity/` and `durability/` trees matching `apply_world()` byte-for-byte with real `load()` reproducing the reported error, while passing runs, `demo`, and reports without `--materialize` stay unchanged.
 
+## D-63: Killing the non-atomic rename mutant via src+dst observation alongside S1..S9
+
+- **Decision:** Keep the golden comparison across `S1..S9` for all four model columns in `tests/test_mutation_controls.py`: mutants `(a)` (`fsync` no-op), `(b)` (all barriers ignored), `(c)` (`fsyncdir` ignored), and `(e)` (`fsync` failure rule ignored) are each killed by named golden rows. For mutant `(d)` (non-atomic `rename`), assert that observing both `d/tmp` and `d/settings` kills the mutant (exposing `(b"NEW", b"NEW")`, absent when rename is atomic) and explicitly note that `S1..S9` alone return no mismatches because no golden entry observes the source name alongside the destination.
+- **Context:** Measured during step 4.5: splitting `U(d, tmp)` and `L(d, settings, 2)` leaves every golden verdict unchanged across `S1..S9` because none of those entries observes `d/tmp`.
+- **Alternatives rejected:**
+  - Editing `tests/golden_verdicts.json` inside this step: forbidden (`DO NOT TOUCH`).
+  - Weakening mutant `(d)` or asserting a nonexistent golden killer: dishonest and violates V7.
+- **Consequences:** Every one of the five mutations has a reproducible failing control (and a no-op control that produces zero mismatches), and the gap in `S1..S9` source-name observation is surfaced clearly for future review.
+
+
 
 
 
