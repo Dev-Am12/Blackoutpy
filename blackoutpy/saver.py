@@ -1,5 +1,6 @@
 """High-level check_saver() runner with argument-order detection and sanity checks."""
 
+from dataclasses import replace as _replace
 import inspect
 import os
 
@@ -164,131 +165,13 @@ _VERDICT_SEVERITY = {
 }
 
 
-def _run_each_fsync_report(
-    clean_run,
-    clean_observes,
-    run_main,
-    base_dirs,
-    base_files,
-    properties,
-    save,
-    load,
-    *,
-    model,
-    torn,
-    seed,
-    max_states,
-    workload_timeout,
-    checks_timeout,
-    save_name,
-    params_text,
-    resolved_order,
-    order_source,
-    loader_name,
-    old,
-    new,
-):
-    from dataclasses import replace as _replace
-
-    total_calls = len(clean_run.fsync_calls)
-    if total_calls == 0:
-        raise UsageError("the run has only 0 file fsync calls; --fsync-fail each never fires")
-    clean_res = explore_properties(
-        clean_run,
-        properties,
-        model=model,
-        torn=torn,
-        seed=seed,
-        max_states=max_states,
-        funcs=(save, load),
-        timeout=checks_timeout,
-        observes=clean_observes,
-    )
-    prop_results = {
-        prop: (clean_res, clean_res.verdicts[prop], None)
-        for prop in ("ATOMICITY", "DURABILITY")
-    }
-    rows = []
-    for call_idx, (_ino, rel_path) in enumerate(clean_run.fsync_calls, start=1):
-        fault_run = run_recorded(
-            run_main,
-            dirs=base_dirs,
-            files=base_files,
-            funcs=(save, load),
-            timeout=workload_timeout,
-            seed=seed,
-            fsync_fail=call_idx,
-        )
-        if fault_run.fsync_escaped:
-            observes = clean_observes
-        else:
-            trap = _sanity_load(
-                fault_run.vfs, fault_run.root, load, new, "save(new)",
-                funcs=(save, load), timeout=checks_timeout,
-            )
-            observes = sorted({"data/state.json", *trap.paths})
-            observes.extend({"list": d} for d in sorted(trap.listed_dirs))
-        fault_res = explore_properties(
-            fault_run,
-            properties,
-            model=model,
-            torn=torn,
-            seed=seed,
-            max_states=max_states,
-            funcs=(save, load),
-            timeout=checks_timeout,
-            observes=observes,
-        )
-        rows.append((
-            call_idx,
-            rel_path,
-            fault_res.verdicts["ATOMICITY"].text,
-            fault_res.verdicts["DURABILITY"].text,
-        ))
-        for prop in ("ATOMICITY", "DURABILITY"):
-            _, cur_rec, _ = prop_results[prop]
-            cand_rec = fault_res.verdicts[prop]
-            if _VERDICT_SEVERITY[cand_rec.status] > _VERDICT_SEVERITY[cur_rec.status]:
-                prop_results[prop] = (fault_res, cand_rec, call_idx)
-
-    combined_verdicts = {prop: prop_results[prop][1] for prop in ("ATOMICITY", "DURABILITY")}
-    exit_code = 1 if any(r.failing_verdict is not None for r in combined_verdicts.values()) else 0
-    combined_res = _replace(clean_res, verdicts=combined_verdicts, exit_code=exit_code)
-    fsync_info = {
-        "mode": "each",
-        "total": total_calls,
-        "rows": rows,
-        "prop_results": prop_results,
-    }
-    return build_saver_report(
-        save_name,
-        params_text,
-        resolved_order,
-        order_source,
-        loader_name,
-        old,
-        combined_res,
-        fsync_info=fsync_info,
-    )
+def _observes_from_trap(trap):
+    observes = sorted({"data/state.json", *trap.paths})
+    observes.extend({"list": d} for d in sorted(trap.listed_dirs))
+    return observes
 
 
-def check_saver(
-    save,
-    load,
-    old,
-    new,
-    *,
-    order=None,
-    model="both",
-    torn=False,
-    seed=DEFAULT_SEED,
-    max_states=DEFAULT_MAX_STATES,
-    timeout=DEFAULT_WORKLOAD_TIMEOUT,
-    fsync_fail=None,
-    barriers=False,
-    materialize=None,
-):
-    """Check atomicity and durability of save/load across power cuts and return a Report."""
+def _validate_check_args(timeout, fsync_fail, barriers, materialize, old, new):
     workload_timeout = None if timeout is None else validate_timeout(timeout)
     checks_timeout = None if workload_timeout is None else workload_timeout * 4.0
     resolved_ff = parse_fsync_fail(fsync_fail)
@@ -298,8 +181,10 @@ def check_saver(
         validate_materialize_dir(materialize)
     if old == new:
         raise UsageError(EQUAL_OLD_NEW_MSG)
-    resolved_order, order_source, params_text = _detect_order(save, order)
+    return workload_timeout, checks_timeout, resolved_ff
 
+
+def _record_old_state(save, load, old, resolved_order, order_source, workload_timeout, checks_timeout, seed):
     def _run_old(root):
         _call_save(save, os.path.join(root, "data", "state.json"), old, resolved_order)
 
@@ -311,121 +196,160 @@ def check_saver(
         if order_source == "default" and isinstance(exc.__cause__, TypeError):
             raise UsageError(f"{exc}; {_DISAGREE_TAIL}") from exc.__cause__
         raise
-    _sanity_load(
-        old_run.vfs, old_run.root, load, old, "save(old)",
-        funcs=(save, load), timeout=checks_timeout,
-    )
+    _sanity_load(old_run.vfs, old_run.root, load, old, "save(old)", funcs=(save, load), timeout=checks_timeout)
     base_dirs, base_files = _snapshot_vfs(old_run.vfs)
     if "data" not in base_dirs:
         base_dirs.insert(0, "data")
+    return base_dirs, base_files
 
+
+def _fault_observes(fault_run, clean_observes, save, load, new, checks_timeout):
+    if fault_run.fsync_escaped:
+        return clean_observes
+    trap = _sanity_load(
+        fault_run.vfs, fault_run.root, load, new, "save(new)",
+        funcs=(save, load), timeout=checks_timeout,
+    )
+    return _observes_from_trap(trap)
+
+
+def _run_single_fsync(clean_run, clean_observes, run_main, base_dirs, base_files, save, load, new, cfg):
+    resolved_ff = cfg["resolved_ff"]
+    total_fsyncs = len(clean_run.fsync_calls)
+    if resolved_ff > total_fsyncs:
+        raise UsageError(
+            f"the run has only {total_fsyncs} file fsync calls; "
+            f"--fsync-fail {resolved_ff} never fires"
+        )
+    main_run = run_recorded(
+        run_main, dirs=base_dirs, files=base_files, funcs=(save, load),
+        timeout=cfg["workload_timeout"], seed=cfg["seed"], fsync_fail=resolved_ff,
+    )
+    initial_observes = _fault_observes(main_run, clean_observes, save, load, new, cfg["checks_timeout"])
+    fsync_info = {
+        "mode": "single", "call": resolved_ff, "total": total_fsyncs, "escaped": main_run.fsync_escaped,
+    }
+    return main_run, initial_observes, fsync_info
+
+
+def _run_one_fsync_fault(call_idx, clean_observes, run_main, base_dirs, base_files, properties, save, load, new, cfg):
+    fault_run = run_recorded(
+        run_main, dirs=base_dirs, files=base_files, funcs=(save, load),
+        timeout=cfg["workload_timeout"], seed=cfg["seed"], fsync_fail=call_idx,
+    )
+    observes = _fault_observes(fault_run, clean_observes, save, load, new, cfg["checks_timeout"])
+    return explore_properties(
+        fault_run, properties, model=cfg["model"], torn=cfg["torn"], seed=cfg["seed"],
+        max_states=cfg["max_states"], funcs=(save, load), timeout=cfg["checks_timeout"], observes=observes,
+    )
+
+
+def _update_worst_verdicts(prop_results, fault_res, call_idx):
+    for prop in ("ATOMICITY", "DURABILITY"):
+        _, cur_rec, _ = prop_results[prop]
+        cand_rec = fault_res.verdicts[prop]
+        if _VERDICT_SEVERITY[cand_rec.status] > _VERDICT_SEVERITY[cur_rec.status]:
+            prop_results[prop] = (fault_res, cand_rec, call_idx)
+
+
+def _run_each_fsync_report(clean_run, clean_observes, run_main, base_dirs, base_files, properties, save, load, cfg):
+    total_calls = len(clean_run.fsync_calls)
+    if total_calls == 0:
+        raise UsageError("the run has only 0 file fsync calls; --fsync-fail each never fires")
+    clean_res = explore_properties(
+        clean_run, properties, model=cfg["model"], torn=cfg["torn"], seed=cfg["seed"],
+        max_states=cfg["max_states"], funcs=(save, load), timeout=cfg["checks_timeout"], observes=clean_observes,
+    )
+    prop_results = {prop: (clean_res, clean_res.verdicts[prop], None) for prop in ("ATOMICITY", "DURABILITY")}
+    rows = []
+    for call_idx, (_ino, rel_path) in enumerate(clean_run.fsync_calls, start=1):
+        fault_res = _run_one_fsync_fault(
+            call_idx, clean_observes, run_main, base_dirs, base_files, properties, save, load, cfg["new"], cfg
+        )
+        rows.append((call_idx, rel_path, fault_res.verdicts["ATOMICITY"].text, fault_res.verdicts["DURABILITY"].text))
+        _update_worst_verdicts(prop_results, fault_res, call_idx)
+    combined_verdicts = {prop: prop_results[prop][1] for prop in ("ATOMICITY", "DURABILITY")}
+    exit_code = 1 if any(r.failing_verdict is not None for r in combined_verdicts.values()) else 0
+    combined_res = _replace(clean_res, verdicts=combined_verdicts, exit_code=exit_code)
+    fsync_info = {"mode": "each", "total": total_calls, "rows": rows, "prop_results": prop_results}
+    return build_saver_report(
+        cfg["save_name"], cfg["params_text"], cfg["resolved_order"], cfg["order_source"],
+        cfg["loader_name"], cfg["old"], combined_res, fsync_info=fsync_info,
+    )
+
+
+def _explore_and_report(main_run, initial_observes, properties, save, load, cfg, fsync_info):
+    result = explore_properties(
+        main_run, properties, model=cfg["model"], torn=cfg["torn"], seed=cfg["seed"],
+        max_states=cfg["max_states"], funcs=(save, load), timeout=cfg["checks_timeout"], observes=initial_observes,
+    )
+    barrier_info = None
+    if cfg["barriers"]:
+        barrier_info = barrier_report(
+            main_run, properties, model=cfg["model"], torn=cfg["torn"], seed=cfg["seed"],
+            max_states=cfg["max_states"], funcs=(save, load), timeout=cfg["checks_timeout"],
+            observes=initial_observes, baseline_result=result,
+        )
+    report = build_saver_report(
+        cfg["save_name"], cfg["params_text"], cfg["resolved_order"], cfg["order_source"],
+        cfg["loader_name"], cfg["old"], result, fsync_info=fsync_info, barrier_info=barrier_info,
+        materialize_requested=cfg["materialize"] is not None,
+    )
+    if cfg["materialize"] is not None and report.failing_worlds:
+        materialize_report(cfg["materialize"], report)
+    return report
+
+
+def _run_clean_save(save, load, new, base_dirs, base_files, cfg):
     def _run_main(root):
-        _call_save(save, os.path.join(root, "data", "state.json"), new, resolved_order)
+        _call_save(save, os.path.join(root, "data", "state.json"), new, cfg["resolved_order"])
         ack("new")
 
     clean_run = run_recorded(
-        _run_main,
-        dirs=base_dirs,
-        files=base_files,
-        funcs=(save, load),
-        timeout=workload_timeout,
-        seed=seed,
+        _run_main, dirs=base_dirs, files=base_files, funcs=(save, load),
+        timeout=cfg["workload_timeout"], seed=cfg["seed"],
     )
-    load_trap = _sanity_load(
+    trap = _sanity_load(
         clean_run.vfs, clean_run.root, load, new, "save(new)",
-        funcs=(save, load), timeout=checks_timeout,
+        funcs=(save, load), timeout=cfg["checks_timeout"],
     )
-    clean_observes = sorted({"data/state.json", *load_trap.paths})
-    clean_observes.extend({"list": d} for d in sorted(load_trap.listed_dirs))
+    return _run_main, clean_run, _observes_from_trap(trap)
 
+
+def check_saver(
+    save, load, old, new, *, order=None, model="both", torn=False, seed=DEFAULT_SEED,
+    max_states=DEFAULT_MAX_STATES, timeout=DEFAULT_WORKLOAD_TIMEOUT,
+    fsync_fail=None, barriers=False, materialize=None,
+):
+    """Check atomicity and durability of save/load across power cuts and return a Report."""
+    workload_timeout, checks_timeout, resolved_ff = _validate_check_args(
+        timeout, fsync_fail, barriers, materialize, old, new
+    )
+    resolved_order, order_source, params_text = _detect_order(save, order)
+    cfg = {
+        "model": model, "torn": torn, "seed": seed, "max_states": max_states,
+        "workload_timeout": workload_timeout, "checks_timeout": checks_timeout,
+        "resolved_ff": resolved_ff, "barriers": barriers, "materialize": materialize,
+        "save_name": getattr(save, "__name__", repr(save)), "loader_name": getattr(load, "__name__", repr(load)),
+        "params_text": params_text, "resolved_order": resolved_order, "order_source": order_source,
+        "old": old, "new": new,
+    }
+    base_dirs, base_files = _record_old_state(
+        save, load, old, resolved_order, order_source, workload_timeout, checks_timeout, seed
+    )
+    run_main, clean_run, clean_observes = _run_clean_save(save, load, new, base_dirs, base_files, cfg)
     properties = {
         "ATOMICITY": _make_atomicity_check(load, old, new),
         "DURABILITY": _make_durability_check(load, new),
     }
-    save_name = getattr(save, "__name__", repr(save))
-    loader_name = getattr(load, "__name__", repr(load))
     if resolved_ff == "each":
         return _run_each_fsync_report(
-            clean_run, clean_observes, _run_main, base_dirs, base_files, properties, save, load,
-            model=model, torn=torn, seed=seed, max_states=max_states,
-            workload_timeout=workload_timeout, checks_timeout=checks_timeout,
-            save_name=save_name, params_text=params_text, resolved_order=resolved_order,
-            order_source=order_source, loader_name=loader_name, old=old, new=new,
+            clean_run, clean_observes, run_main, base_dirs, base_files, properties, save, load, cfg
         )
-
-    fsync_info = None
     if isinstance(resolved_ff, int):
-        total_fsyncs = len(clean_run.fsync_calls)
-        if resolved_ff > total_fsyncs:
-            raise UsageError(
-                f"the run has only {total_fsyncs} file fsync calls; "
-                f"--fsync-fail {resolved_ff} never fires"
-            )
-        main_run = run_recorded(
-            _run_main,
-            dirs=base_dirs,
-            files=base_files,
-            funcs=(save, load),
-            timeout=workload_timeout,
-            seed=seed,
-            fsync_fail=resolved_ff,
+        main_run, initial_observes, fsync_info = _run_single_fsync(
+            clean_run, clean_observes, run_main, base_dirs, base_files, save, load, new, cfg
         )
-        if main_run.fsync_escaped:
-            initial_observes = clean_observes
-        else:
-            fault_trap = _sanity_load(
-                main_run.vfs, main_run.root, load, new, "save(new)",
-                funcs=(save, load), timeout=checks_timeout,
-            )
-            initial_observes = sorted({"data/state.json", *fault_trap.paths})
-            initial_observes.extend({"list": d} for d in sorted(fault_trap.listed_dirs))
-        fsync_info = {
-            "mode": "single",
-            "call": resolved_ff,
-            "total": total_fsyncs,
-            "escaped": main_run.fsync_escaped,
-        }
     else:
-        main_run = clean_run
-        initial_observes = clean_observes
-
-    result = explore_properties(
-        main_run,
-        properties,
-        model=model,
-        torn=torn,
-        seed=seed,
-        max_states=max_states,
-        funcs=(save, load),
-        timeout=checks_timeout,
-        observes=initial_observes,
-    )
-    barrier_info = None
-    if barriers:
-        barrier_info = barrier_report(
-            main_run,
-            properties,
-            model=model,
-            torn=torn,
-            seed=seed,
-            max_states=max_states,
-            funcs=(save, load),
-            timeout=checks_timeout,
-            observes=initial_observes,
-            baseline_result=result,
-        )
-    report = build_saver_report(
-        save_name,
-        params_text,
-        resolved_order,
-        order_source,
-        loader_name,
-        old,
-        result,
-        fsync_info=fsync_info,
-        barrier_info=barrier_info,
-        materialize_requested=materialize is not None,
-    )
-    if materialize is not None and report.failing_worlds:
-        materialize_report(materialize, report)
-    return report
+        main_run, initial_observes, fsync_info = clean_run, clean_observes, None
+    return _explore_and_report(main_run, initial_observes, properties, save, load, cfg, fsync_info)

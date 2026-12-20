@@ -702,4 +702,14 @@ The entries below record planning-level decisions that originally used shorthand
   - Skipping `diff_reference.py --quick` inside `test_docs_commands.py` or depending on test execution order: rejected because every test must remain valid when run alone and unweakened.
 - **Consequences:** Standalone `python tools/claim_check.py` checks every claim with one line per check, `tests/test_docs_commands.py` reuses the shared helpers, and the quick tier remains honest even though it executes `diff_reference.py --quick` from both the standalone docs test and the end-to-end `claim_check.py` CLI test.
 
+## D-74: Code-shape test covers saver.py, barriers.py, and materialize.py
+
+- **Decision:** Keep `blackoutpy/patch.py` untouched (per `D-72`), split `_run_each_fsync_report` and `check_saver` in `blackoutpy/saver.py` and `barrier_report` in `blackoutpy/barriers.py` into private helpers of at most forty lines each using an internal `cfg` dict to avoid bloated parameter lists, and enforce the sixty-line ceiling across `blackoutpy/saver.py`, `blackoutpy/barriers.py`, and `blackoutpy/materialize.py` in `tests/test_code_shape.py`.
+- **Context:** Step 5.5 asks to split the three longest functions in `saver.py` and `barriers.py` and add a test checking three modules without touching `patch.py`.
+- **Alternatives rejected:**
+  - Passing every option individually between private helpers in `saver.py`: rejected because long signatures alone push helper spans over forty lines and obscure data flow.
+  - Including `blackoutpy/patch.py` in `tests/test_code_shape.py`: rejected because `_build_replacements` is explicitly kept as-is under `D-72`.
+  - Adding an xfail or exception list inside `tests/test_code_shape.py`: rejected because tests should enforce clean invariants without carve-outs.
+- **Consequences:** Every function in `saver.py`, `barriers.py`, and `materialize.py` stays well below forty lines, public signatures stay unchanged, and CLI outputs remain byte-identical.
+
 

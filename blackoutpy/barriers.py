@@ -106,6 +106,48 @@ def _render_lines(entries, pairs, total_barriers, truncated):
     return lines
 
 
+def _is_both_unsafe(base_verdicts):
+    return (
+        "ATOMICITY" in base_verdicts
+        and "DURABILITY" in base_verdicts
+        and base_verdicts["ATOMICITY"].status == "UNSAFE"
+        and base_verdicts["DURABILITY"].status == "UNSAFE"
+    )
+
+
+def _select_barrier_indices(calls):
+    all_indices = [
+        idx for idx, call in enumerate(calls)
+        if call["call"] in _BARRIER_CALLS and not call.get("fail", False)
+    ]
+    return all_indices, all_indices[:MAX_BARRIERS], len(all_indices) > MAX_BARRIERS
+
+
+def _rank_single_barriers(recorded, tested_indices, properties, kwargs, base_verdicts):
+    load_bearing = set()
+    redundant = []
+    for idx in tested_indices:
+        cand = _explore_without(recorded, {idx}, properties, kwargs)
+        if _raises_rank(cand.verdicts, base_verdicts):
+            load_bearing.add(idx)
+        else:
+            redundant.append(idx)
+    return load_bearing, redundant
+
+
+def _find_needed_pairs(recorded, redundant, properties, kwargs, base_verdicts):
+    pairs = []
+    calls = recorded.oplog["calls"]
+    sites = recorded.sites
+    for idx_a, idx_b in list(combinations(redundant, 2))[:MAX_PAIRS]:
+        cand = _explore_without(recorded, {idx_a, idx_b}, properties, kwargs)
+        if _raises_rank(cand.verdicts, base_verdicts):
+            site_a = sites[idx_a] if idx_a < len(sites) and sites[idx_a] is not None else _UNKNOWN_SITE
+            site_b = sites[idx_b] if idx_b < len(sites) and sites[idx_b] is not None else _UNKNOWN_SITE
+            pairs.append((calls[idx_a]["call"], site_a, calls[idx_b]["call"], site_b))
+    return pairs
+
+
 def barrier_report(
     recorded,
     properties,
@@ -122,68 +164,22 @@ def barrier_report(
 ):
     """Rank recorded non-failed barriers by removing each (and redundant pairs) in turn."""
     kwargs = {
-        "model": model,
-        "torn": torn,
-        "seed": seed,
-        "max_states": max_states,
-        "funcs": funcs,
-        "timeout": timeout,
-        "observes": observes,
-        "has_recovery": has_recovery,
+        "model": model, "torn": torn, "seed": seed, "max_states": max_states,
+        "funcs": funcs, "timeout": timeout, "observes": observes, "has_recovery": has_recovery,
     }
-    base_res = baseline_result
-    if base_res is None:
-        base_res = explore_properties(recorded, properties, **kwargs)
+    base_res = explore_properties(recorded, properties, **kwargs) if baseline_result is None else baseline_result
     base_verdicts = base_res.verdicts
-
-    if (
-        "ATOMICITY" in base_verdicts
-        and "DURABILITY" in base_verdicts
-        and base_verdicts["ATOMICITY"].status == "UNSAFE"
-        and base_verdicts["DURABILITY"].status == "UNSAFE"
-    ):
+    if _is_both_unsafe(base_verdicts):
         return {
-            "entries": [],
-            "pairs": [],
-            "truncated": False,
-            "total_barriers": 0,
-            "tested_barriers": 0,
+            "entries": [], "pairs": [], "truncated": False, "total_barriers": 0, "tested_barriers": 0,
             "lines": ["barriers:   not ranked because ATOMICITY and DURABILITY are already UNSAFE"],
         }
-
-    calls = recorded.oplog["calls"]
-    all_indices = [
-        idx for idx, call in enumerate(calls)
-        if call["call"] in _BARRIER_CALLS and not call.get("fail", False)
-    ]
-    truncated = len(all_indices) > MAX_BARRIERS
-    tested_indices = all_indices[:MAX_BARRIERS]
-
-    load_bearing = set()
-    redundant = []
-    for idx in tested_indices:
-        cand = _explore_without(recorded, {idx}, properties, kwargs)
-        if _raises_rank(cand.verdicts, base_verdicts):
-            load_bearing.add(idx)
-        else:
-            redundant.append(idx)
-
-    pairs = []
-    sites = recorded.sites
-    for idx_a, idx_b in list(combinations(redundant, 2))[:MAX_PAIRS]:
-        cand = _explore_without(recorded, {idx_a, idx_b}, properties, kwargs)
-        if _raises_rank(cand.verdicts, base_verdicts):
-            site_a = sites[idx_a] if idx_a < len(sites) and sites[idx_a] is not None else _UNKNOWN_SITE
-            site_b = sites[idx_b] if idx_b < len(sites) and sites[idx_b] is not None else _UNKNOWN_SITE
-            pairs.append((calls[idx_a]["call"], site_a, calls[idx_b]["call"], site_b))
-
+    all_indices, tested_indices, truncated = _select_barrier_indices(recorded.oplog["calls"])
+    load_bearing, redundant = _rank_single_barriers(recorded, tested_indices, properties, kwargs, base_verdicts)
+    pairs = _find_needed_pairs(recorded, redundant, properties, kwargs, base_verdicts)
     entries = _group_entries(recorded, tested_indices, load_bearing)
     lines = _render_lines(entries, pairs, len(all_indices), truncated)
     return {
-        "entries": entries,
-        "pairs": pairs,
-        "truncated": truncated,
-        "total_barriers": len(all_indices),
-        "tested_barriers": len(tested_indices),
-        "lines": lines,
+        "entries": entries, "pairs": pairs, "truncated": truncated,
+        "total_barriers": len(all_indices), "tested_barriers": len(tested_indices), "lines": lines,
     }
