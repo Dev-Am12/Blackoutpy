@@ -102,10 +102,11 @@ def _validate_open_flags(flags):
 class FakeFds:
     """Table of simulated descriptors allocated lowest-free starting at 2**30."""
 
-    def __init__(self, vfs):
-        """Attach this descriptor table to a Vfs instance."""
+    def __init__(self, vfs, fault=None):
+        """Attach this descriptor table to a Vfs instance and optional FsyncFault."""
         self._vfs = vfs
         self._entries = {}
+        self._fault = fault
 
     def is_fake(self, fd):
         """Return True if fd is an integer simulated descriptor allocated by this table."""
@@ -297,16 +298,22 @@ class FakeFds:
         entry = self._get(fd)
         if entry.is_dir:
             self._vfs.fsyncdir(entry.path)
-        else:
-            self._vfs.fsync(entry.inode)
+            return
+        if self._fault is not None and self._fault.should_fail_next(entry.inode, entry.path):
+            self._vfs.fsync(entry.inode, fail=True)
+            raise self._fault.make_error()
+        self._vfs.fsync(entry.inode)
 
     def fdatasync(self, fd):
         """Record fdatasync for a file descriptor or fsyncdir for a directory descriptor."""
         entry = self._get(fd)
         if entry.is_dir:
             self._vfs.fsyncdir(entry.path)
-        else:
-            self._vfs.fdatasync(entry.inode)
+            return
+        if self._fault is not None and self._fault.should_fail_next(entry.inode, entry.path):
+            self._vfs.fdatasync(entry.inode, fail=True)
+            raise self._fault.make_error()
+        self._vfs.fdatasync(entry.inode)
 
     def close(self, fd):
         """Close simulated descriptor fd (EBADF if unknown or already closed)."""

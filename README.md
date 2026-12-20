@@ -54,7 +54,8 @@ Replay any printed `bp1.` token against the same saver and inputs (exit `1` when
 python -m blackoutpy replay <token> examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}'
 ```
 
-Add `--model strict|relaxed`, `--torn`, `--order value,path`, `--seed N`, `--timeout SECONDS`, or `--out FILE`.
+Add `--model strict|relaxed`, `--torn`, `--fsync-fail N|each`, `--order value,path`, `--seed N`, `--timeout SECONDS`,
+or `--out FILE`.
 
 Exit codes:
 
@@ -78,6 +79,14 @@ Two persistence models run by default:
   updates can reorder independently.
 
 Torn 512-byte sector writes are off by default; pass `--torn` to enable them.
+
+## Injecting fsync failures
+
+Pass `--fsync-fail N` (1-based file `fsync`/`fdatasync` call index) or `--fsync-fail each` to inject `OSError(EIO)`
+into file sync calls and record the failed sync in the model (modeling the failed-fsync page-discard bug class). When
+`save()` lets `EIO` escape, the run ends without `ack` and the log up to that point is explored (skipping the post-save
+sanity load). With `each`, Blackoutpy runs the failure-free case and each file sync call in turn and reports the worst
+verdict per property. Directory `fsync` calls (`fsyncdir`) and errors other than `EIO` are not injected.
 
 Verdicts:
 
@@ -185,6 +194,8 @@ Generated from `hostile/` by `python tools/gen_readme_tables.py --write` (`--che
 | `endless_loop_load.py` | endless loop in load stopped by watchdog | 2 | `ran longer than` |
 | `endless_loop_save.py` | endless loop in save stopped by watchdog | 2 | `ran longer than` |
 | `fallback_load.py` | fallback .bak expands observes | 1 | `observation: expanded to include data/state.json.bak` |
+| `fsync_fail_bad_arg.py` | non-integer --fsync-fail rejected | 2 | `invalid value for --fsync-fail: 'x'` |
+| `fsync_fail_zero.py` | zero --fsync-fail rejected | 2 | `invalid value for --fsync-fail: '0'` |
 | `listdir_load.py` | os.listdir in load does not expand observation set | 0 | `ATOMICITY   SAFE` |
 | `long_filename.py` | 180-character filename in safe save | 0 | `ATOMICITY   SAFE` |
 | `mod_asyncio.py` | asyncio.run refused by name | 2 | `asyncio.run` |

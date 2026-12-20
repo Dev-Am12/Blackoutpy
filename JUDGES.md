@@ -49,8 +49,8 @@ python -m blackoutpy replay <token> examples/gallery.py:s1_save load --old '{"a"
 ## What you should see
 
 - `demo` prints the five-row verdict table (`S1` through `S5`), the full failing timeline for `S1`, and a usage hint.
-- `corpus` compares `S1` through `S8` against `tests/golden_verdicts.json` (with torn off and on) and ends with
-  `corpus: 8 of 8 match the golden verdicts`.
+- `corpus` compares `S1` through `S9` against `tests/golden_verdicts.json` (with torn off and on; `S9` runs with
+  `fsync_fail=1`) and ends with `corpus: 9 of 9 match the golden verdicts`.
 - `check` on `s1_save` prints `ATOMICITY   UNSAFE`, `DURABILITY  UNSAFE`, failing timelines, and replay tokens.
 - `check` on `s5_save` prints `ATOMICITY   SAFE` and `DURABILITY  SAFE` with exit code `0`.
 - `unittest` runs the quick-tier test suite (including doc commands, conformance controls, and golden verdicts).

@@ -16,6 +16,7 @@ from blackoutpy.errors import (
     get_recorded_errors,
     raise_if_swallowed,
 )
+from blackoutpy.faults import FsyncFault, parse_fsync_fail
 from blackoutpy.fds import FakeFds
 from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
 from blackoutpy.vfs import Vfs
@@ -35,6 +36,8 @@ class RecordedRun:
     vfs: Vfs
     calls: list[dict]
     accepted: dict[str, int] = field(default_factory=dict)
+    fsync_escaped: bool = False
+    fsync_calls: tuple[tuple[int, str], ...] = ()
 
 
 def ack(token):
@@ -89,11 +92,19 @@ def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED, funcs=()
 
 
 def _execute_once(
-    workload, dirs, files, root, funcs=(), timeout=DEFAULT_WORKLOAD_TIMEOUT, seed=tempdir.DEFAULT_TEMPDIR_SEED
+    workload,
+    dirs,
+    files,
+    root,
+    funcs=(),
+    timeout=DEFAULT_WORKLOAD_TIMEOUT,
+    seed=tempdir.DEFAULT_TEMPDIR_SEED,
+    fsync_fail=None,
 ):
     vfs = Vfs(dirs=dirs, files=files)
     accepted = {}
-    fds = FakeFds(vfs)
+    fault = FsyncFault(plan=fsync_fail)
+    fds = FakeFds(vfs, fault=fault)
     all_funcs = (workload, *funcs)
     det = determinism.install(seed=seed)
     saved = patch.install(
@@ -110,18 +121,23 @@ def _execute_once(
     global _CURRENT_VFS
     prev = _CURRENT_VFS
     _CURRENT_VFS = vfs
+    escaped = False
     try:
         try:
             with time_limit(timeout):
                 workload(root)
         except BaseException as exc:
             raise_if_swallowed(get_recorded_errors(), exc)
-            if isinstance(exc, BlackoutpyError):
+            if fault.injected_error is not None and exc is fault.injected_error:
+                escaped = True
+            elif isinstance(exc, BlackoutpyError):
                 raise
-            if isinstance(exc, Exception):
+            elif isinstance(exc, Exception):
                 raise WorkloadError(f"workload raised {type(exc).__name__}: {exc}") from exc
-            raise
-        raise_if_swallowed(get_recorded_errors())
+            else:
+                raise
+        if not escaped:
+            raise_if_swallowed(get_recorded_errors())
     finally:
         _CURRENT_VFS = prev
         tripwire.set_active(prev_trip)
@@ -131,7 +147,7 @@ def _execute_once(
         tempdir.restore(saved_temp)
         patch.restore(saved)
         determinism.restore(det)
-    return vfs, accepted
+    return vfs, accepted, escaped, tuple(fault.paths)
 
 
 def run_recorded(
@@ -143,25 +159,43 @@ def run_recorded(
     funcs=(),
     timeout=DEFAULT_WORKLOAD_TIMEOUT,
     seed=tempdir.DEFAULT_TEMPDIR_SEED,
+    fsync_fail=None,
 ):
     """Run workload twice on fresh Vfs instances, checking sanity and determinism."""
     resolved_timeout = None if timeout is None else validate_timeout(timeout)
+    resolved_ff = parse_fsync_fail(fsync_fail)
+    if resolved_ff == "each":
+        raise ValueError("run_recorded() accepts fsync_fail=None or a positive int, not 'each'")
     if os.path.exists(root):
         raise BlackoutpyError(
             f"virtual root {root!r} already exists on the real disk; choose a nonexistent path"
         )
-    vfs1, accepted1 = _execute_once(
-        workload, dirs, files, root, funcs=funcs, timeout=resolved_timeout, seed=seed
+    vfs1, accepted1, escaped1, fcalls1 = _execute_once(
+        workload,
+        dirs,
+        files,
+        root,
+        funcs=funcs,
+        timeout=resolved_timeout,
+        seed=seed,
+        fsync_fail=resolved_ff,
     )
     log1 = vfs1.oplog()
-    if not any(call["call"] not in _NON_MUTATING_CALLS for call in log1["calls"]):
+    if not escaped1 and not any(call["call"] not in _NON_MUTATING_CALLS for call in log1["calls"]):
         raise WorkloadError("the workload made no file change under the virtual root")
 
-    vfs2, _ = _execute_once(
-        workload, dirs, files, root, funcs=funcs, timeout=resolved_timeout, seed=seed
+    vfs2, _, escaped2, _ = _execute_once(
+        workload,
+        dirs,
+        files,
+        root,
+        funcs=funcs,
+        timeout=resolved_timeout,
+        seed=seed,
+        fsync_fail=resolved_ff,
     )
     log2 = vfs2.oplog()
-    if json.dumps(log1, sort_keys=True) != json.dumps(log2, sort_keys=True):
+    if escaped1 != escaped2 or json.dumps(log1, sort_keys=True) != json.dumps(log2, sort_keys=True):
         raise NondeterminismError(
             "workload produced different operation logs on two runs; "
             "remove hidden state or randomness (module-level counters or caches can persist "
@@ -174,4 +208,6 @@ def run_recorded(
         vfs=vfs1,
         calls=list(log1["calls"]),
         accepted=dict(accepted1),
+        fsync_escaped=escaped1,
+        fsync_calls=fcalls1,
     )

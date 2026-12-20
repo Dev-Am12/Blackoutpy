@@ -27,6 +27,8 @@ _DESCRIPTIONS = {
     "endless_loop_load.py": "endless loop in load stopped by watchdog",
     "endless_loop_save.py": "endless loop in save stopped by watchdog",
     "fallback_load.py": "fallback .bak expands observes",
+    "fsync_fail_bad_arg.py": "non-integer --fsync-fail rejected",
+    "fsync_fail_zero.py": "zero --fsync-fail rejected",
     "listdir_load.py": "os.listdir in load does not expand observation set",
     "long_filename.py": "180-character filename in safe save",
     "mod_asyncio.py": "asyncio.run refused by name",

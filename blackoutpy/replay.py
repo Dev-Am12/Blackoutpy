@@ -27,6 +27,7 @@ from blackoutpy.worlds import World, acked_tokens, build_units, observe
 
 
 _REQUIRED_KEYS = frozenset(("v", "k", "log", "model", "seed", "torn", "world"))
+_OPTIONAL_KEYS = frozenset(("ff",))
 _HEX_CHARS = frozenset("0123456789abcdef")
 
 
@@ -62,9 +63,11 @@ def decode_replay_token(token):
     for key in sorted(_REQUIRED_KEYS):
         if key not in data:
             raise UsageError(f"replay token is damaged: missing key {key!r}")
-    extra = sorted(set(data.keys()) - _REQUIRED_KEYS)
+    extra = sorted(set(data.keys()) - _REQUIRED_KEYS - _OPTIONAL_KEYS)
     if extra:
         raise UsageError(f"replay token is damaged: unexpected key {extra[0]!r}")
+    if "ff" in data and (not _is_plain_int(data["ff"]) or data["ff"] < 1):
+        raise UsageError("replay token is damaged: key 'ff' must be a positive integer")
     if not _is_plain_int(data["k"]) or data["k"] < 0:
         raise UsageError("replay token is damaged: key 'k' must be a non-negative integer")
     if not _is_plain_int(data["seed"]):
@@ -171,6 +174,7 @@ def replay_recorded(token, recorded, properties, *, funcs=(), timeout=DEFAULT_WO
                         recorded.oplog,
                         seed,
                         messages.get((image, prop_name, acked), ""),
+                        fsync_fail=data.get("ff"),
                     )
                     header = f"replay:     reproduced token {token[:20]}..."
                     text = header + "\n" + "\n".join(block_lines) + "\n"
@@ -225,11 +229,13 @@ def replay(token, save, load, old, new, order=None, *, timeout=DEFAULT_WORKLOAD_
         funcs=(save, load),
         timeout=workload_timeout,
         seed=seed,
+        fsync_fail=data.get("ff"),
     )
-    _sanity_load(
-        main_run.vfs, main_run.root, load, new, "save(new)",
-        funcs=(save, load), timeout=checks_timeout,
-    )
+    if not main_run.fsync_escaped:
+        _sanity_load(
+            main_run.vfs, main_run.root, load, new, "save(new)",
+            funcs=(save, load), timeout=checks_timeout,
+        )
     properties = {
         "ATOMICITY": _make_atomicity_check(load, old, new),
         "DURABILITY": _make_durability_check(load, new),

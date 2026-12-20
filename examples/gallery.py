@@ -6,7 +6,7 @@ import struct
 import zlib
 
 from blackoutpy import ack
-from blackoutpy.checks import is_prefix_of, records_acked
+from blackoutpy.checks import is_prefix_of, old_or_new, records_acked
 
 
 def load(path):
@@ -157,6 +157,41 @@ def s8_save(root):
         os.fsync(f.fileno())
 
 
+def s9_save(root):
+    """Write temp file, retry fsync after EIO, rename, fsync directory, then ack."""
+    dirpath = os.path.join(root, "d")
+    tmp = os.path.join(dirpath, "tmp")
+    target = os.path.join(dirpath, "settings")
+    with open(tmp, "wb") as f:
+        f.write(b"NEW")
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            os.fsync(f.fileno())
+    os.replace(tmp, target)
+    dfd = os.open(dirpath, os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+    ack("new")
+
+
+def _s9_durability(root, acked):
+    if "new" not in acked:
+        return True
+    target = os.path.join(root, "d", "settings")
+    try:
+        with open(target, "rb") as f:
+            data = f.read()
+    except OSError as exc:
+        return f"reading 'd/settings' raised {type(exc).__name__}: {exc}"
+    if data == b"NEW":
+        return True
+    return f"acknowledged state requires b'NEW' in 'd/settings', got {data!r}"
+
+
 def _log_checks(reader):
     recs = [LOG_RECORD_0, LOG_RECORD_1]
     return {
@@ -186,5 +221,15 @@ LOG_GALLERY = {
         "setup": {"dirs": ["d"], "files": {"d/log": _frame_log7(LOG_RECORD_0)}},
         "checks": _log_checks(read_log7),
         "reader": read_log7,
+    },
+    "S9": {
+        "title": "retry fsync after EIO, rename, fsync directory, then ack",
+        "save": s9_save,
+        "setup": {"dirs": ["d"], "files": {"d/settings": b"OLD"}},
+        "checks": {
+            "ATOMICITY": old_or_new("d/settings", b"OLD", b"NEW"),
+            "DURABILITY": _s9_durability,
+        },
+        "fsync_fail": 1,
     },
 }

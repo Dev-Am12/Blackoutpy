@@ -9,6 +9,7 @@ from blackoutpy.errors import (
     get_recorded_errors,
     raise_if_swallowed,
 )
+from blackoutpy.faults import parse_fsync_fail
 from blackoutpy.limits import DEFAULT_CHECKS_TIMEOUT, DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
 from blackoutpy.model import ABSENT, OpLog, load_oplog, split_path
 from blackoutpy.observe import ReadTrap, classify_pruning, pruning_active
@@ -382,10 +383,14 @@ def explore(
     observes=None,
     has_recovery=False,
     pruner=None,
+    fsync_fail=None,
 ):
     """Record workload against setup and check one callable ('CHECK') or a dict of named checks."""
     workload_timeout = None if timeout is None else validate_timeout(timeout)
     checks_timeout = None if workload_timeout is None else workload_timeout * 4.0
+    resolved_ff = parse_fsync_fail(fsync_fail)
+    if resolved_ff == "each":
+        raise UsageError("explore() accepts fsync_fail=None or a positive int, not 'each'")
     dirs = ()
     files = None
     if setup is not None:
@@ -404,7 +409,13 @@ def explore(
         funcs=(workload, *check_funcs),
         timeout=workload_timeout,
         seed=seed,
+        fsync_fail=resolved_ff,
     )
+    if isinstance(resolved_ff, int) and resolved_ff > len(recorded.fsync_calls):
+        raise UsageError(
+            f"the run has only {len(recorded.fsync_calls)} file fsync calls; "
+            f"--fsync-fail {resolved_ff} never fires"
+        )
     return explore_properties(
         recorded,
         properties,

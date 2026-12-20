@@ -13,6 +13,7 @@ import sys
 from blackoutpy.enumerate import DEFAULT_SEED
 from blackoutpy.errors import EQUAL_OLD_NEW_MSG, BlackoutpyError, UsageError
 from blackoutpy.explore import explore
+from blackoutpy.faults import parse_fsync_fail
 from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, validate_timeout
 from blackoutpy.replay import replay
 from blackoutpy.saver import check_saver
@@ -208,6 +209,7 @@ def _cmd_check(args):
         if old_val == new_val:
             raise UsageError(EQUAL_OLD_NEW_MSG)
         timeout = validate_timeout(args.timeout, flag="--timeout")
+        fsync_fail = parse_fsync_fail(args.fsync_fail)
         report = check_saver(
             save_fn,
             load_fn,
@@ -218,6 +220,7 @@ def _cmd_check(args):
             torn=args.torn,
             seed=args.seed,
             timeout=timeout,
+            fsync_fail=fsync_fail,
         )
     finally:
         for k in list(sys.modules):
@@ -326,7 +329,7 @@ def _cmd_corpus(gallery_path, golden_path):
     by_id = {entry["id"]: entry for entry in golden["savers"]}
 
     matches = 0
-    ids = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8")
+    ids = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9")
     for sid in ids:
         if sid in gallery.GALLERY:
             title, save_fn = gallery.GALLERY[sid]
@@ -340,7 +343,12 @@ def _cmd_corpus(gallery_path, golden_path):
             title = spec["title"]
             actual = _evaluate_corpus_saver(
                 lambda model, torn, _sp=spec: explore(
-                    _sp["save"], _sp["checks"], setup=_sp["setup"], model=model, torn=torn
+                    _sp["save"],
+                    _sp["checks"],
+                    setup=_sp["setup"],
+                    model=model,
+                    torn=torn,
+                    fsync_fail=_sp.get("fsync_fail"),
                 )
             )
         mismatches = _diff_golden_columns(actual, by_id[sid]["expected"])
@@ -400,6 +408,12 @@ def _build_parser():
         help="Persistence model to check (default: both).",
     )
     p_check.add_argument("--torn", action="store_true", help="Enable torn 512-byte sector writes.")
+    p_check.add_argument(
+        "--fsync-fail",
+        default=None,
+        metavar="N|each",
+        help="Inject EIO into file fsync call N (1-based) or each file fsync call in turn.",
+    )
     p_check.add_argument("--seed", type=int, default=DEFAULT_SEED, help="RNG seed for sampling.")
     p_check.add_argument(
         "--timeout",

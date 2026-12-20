@@ -178,7 +178,7 @@ def oplog_fingerprint(oplog_dict):
     return hashlib.sha256(canonical_log).hexdigest()[:16]
 
 
-def make_replay_token(oplog_dict, k, model_name, torn, world, seed):
+def make_replay_token(oplog_dict, k, model_name, torn, world, seed, *, fsync_fail=None):
     """Build a canonical bp1.<base64url> replay token for a failing world."""
     payload = {
         "v": 1,
@@ -189,6 +189,8 @@ def make_replay_token(oplog_dict, k, model_name, torn, world, seed):
         "seed": seed,
         "log": oplog_fingerprint(oplog_dict),
     }
+    if fsync_fail is not None:
+        payload["ff"] = fsync_fail
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     encoded = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
     return f"bp1.{encoded}"
@@ -219,6 +221,7 @@ def format_failure_block(
     snapshots=None,
     shrink_hit_cap=False,
     shrink_cap=None,
+    fsync_fail=None,
 ):
     """Render one canonical failure block and return (lines, detail_dict)."""
     snaps = _inode_paths_per_call(log) if snapshots is None else snapshots
@@ -234,14 +237,16 @@ def format_failure_block(
     lines.append(f"   recovered: {recovered}")
     cause = _select_cause(prop_name, log, k, world)
     lines.append(f"   cause:     {cause}")
-    token = make_replay_token(oplog_dict, k, model_name, torn, world, seed)
+    token = make_replay_token(
+        oplog_dict, k, model_name, torn, world, seed, fsync_fail=fsync_fail
+    )
     if shrink_hit_cap:
         lines.append(f"shrink: stopped at {shrink_cap} checks")
     lines.append(f"replay token: {token}")
     return lines, {"crash_point": k, "model": model_name, "cause": cause, "token": token}
 
 
-def _format_failure_block(prop_name, record, result, snapshots):
+def _format_failure_block(prop_name, record, result, snapshots, *, fsync_fail=None):
     fv = record.failing_verdict
     return format_failure_block(
         prop_name,
@@ -256,6 +261,7 @@ def _format_failure_block(prop_name, record, result, snapshots):
         snapshots=snapshots,
         shrink_hit_cap=record.shrink_hit_cap,
         shrink_cap=record.shrink_cap,
+        fsync_fail=fsync_fail,
     )
 
 
@@ -278,7 +284,17 @@ def _largest_multi_sector_write(log):
     return best
 
 
-def build_saver_report(save_name, params_text, order, order_source, loader_name, old_val, result):
+def build_saver_report(
+    save_name,
+    params_text,
+    order,
+    order_source,
+    loader_name,
+    old_val,
+    result,
+    *,
+    fsync_info=None,
+):
     """Render a deterministic ASCII report for check_saver()."""
     models_text = "strict, relaxed" if result.model == "both" else result.model
     torn_text = "on" if result.torn else "off"
@@ -289,11 +305,14 @@ def build_saver_report(save_name, params_text, order, order_source, loader_name,
         f"loader:     {loader_name}(path)",
         f"scenario:   the file holds {old_repr}; {save_name}(new) runs; then the program reports success",
         f"models:     {models_text}   torn writes: {torn_text}",
-        (
-            f"settings:   buffer size {VIRTUAL_BUFFER_SIZE} bytes | seed {result.seed} | "
-            f"python {platform.python_version()} | platform {os.name}"
-        ),
     ]
+    if fsync_info is not None and fsync_info["mode"] == "single":
+        tail = " and save() did not catch it" if fsync_info["escaped"] else ""
+        lines.append(f"fsync-fail:  call {fsync_info['call']} of {fsync_info['total']} raised EIO{tail}")
+    lines.append(
+        f"settings:   buffer size {VIRTUAL_BUFFER_SIZE} bytes | seed {result.seed} | "
+        f"python {platform.python_version()} | platform {os.name}"
+    )
     if result.recorded.accepted:
         items = ", ".join(
             f"{name} x{count}" for name, count in sorted(result.recorded.accepted.items())
@@ -310,26 +329,46 @@ def build_saver_report(save_name, params_text, order, order_source, loader_name,
     if result.expanded_observes:
         names = ", ".join(sorted(result.expanded_observes))
         lines.append(f"observation: expanded to include {names}")
+    lines.append(f"search:     {_format_search_line(result)}")
+    if fsync_info is not None and fsync_info["mode"] == "each":
+        lines.append(f"fsync-fail:  each of {fsync_info['total']} file fsync calls fails once, in turn")
+        for call_idx, rel_path, atom_text, dur_text in fsync_info["rows"]:
+            lines.append(f"  call {call_idx} ({rel_path}): ATOMICITY {atom_text}, DURABILITY {dur_text}")
     lines.extend([
-        f"search:     {_format_search_line(result)}",
         "",
         f"ATOMICITY   {result.verdicts['ATOMICITY'].text}",
         f"DURABILITY  {result.verdicts['DURABILITY'].text}",
     ])
 
-    snapshots = _inode_paths_per_call(result.log)
     failing_details = {}
-    for prop_name in ("ATOMICITY", "DURABILITY"):
-        rec = result.verdicts[prop_name]
-        if rec.failing_verdict is not None:
-            block, detail = _format_failure_block(prop_name, rec, result, snapshots)
-            lines.extend(block)
-            failing_details[prop_name] = detail
+    if fsync_info is not None and fsync_info["mode"] == "each":
+        for prop_name in ("ATOMICITY", "DURABILITY"):
+            p_res, rec, ff_idx = fsync_info["prop_results"][prop_name]
+            if rec.failing_verdict is not None:
+                snaps = _inode_paths_per_call(p_res.log)
+                block, detail = _format_failure_block(
+                    prop_name, rec, p_res, snaps, fsync_fail=ff_idx
+                )
+                lines.extend(block)
+                failing_details[prop_name] = detail
+        exit_code = 1 if failing_details else 0
+    else:
+        ff_idx = fsync_info["call"] if fsync_info is not None else None
+        snapshots = _inode_paths_per_call(result.log)
+        for prop_name in ("ATOMICITY", "DURABILITY"):
+            rec = result.verdicts[prop_name]
+            if rec.failing_verdict is not None:
+                block, detail = _format_failure_block(
+                    prop_name, rec, result, snapshots, fsync_fail=ff_idx
+                )
+                lines.extend(block)
+                failing_details[prop_name] = detail
+        exit_code = result.exit_code
 
     text = "\n".join(lines) + "\n"
     return Report(
         text=text,
-        exit_code=result.exit_code,
+        exit_code=exit_code,
         verdicts=dict(result.verdicts),
         oplog=result.recorded.oplog,
         failing_details=failing_details,
