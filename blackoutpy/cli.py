@@ -14,6 +14,7 @@ from blackoutpy.enumerate import DEFAULT_SEED
 from blackoutpy.errors import BlackoutpyError, UsageError
 from blackoutpy.explore import explore
 from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, validate_timeout
+from blackoutpy.replay import replay
 from blackoutpy.saver import check_saver
 
 
@@ -229,6 +230,29 @@ def _cmd_check(args):
     return report.exit_code
 
 
+def _cmd_replay(args):
+    before_user_mods = {k for k in sys.modules if k.startswith("_blackoutpy_user_")}
+    try:
+        save_fn, load_fn = _resolve_save_and_load(args.save, args.load)
+        old_val = _load_json_value(args.old, args.old_file, "--old", "--old-file")
+        new_val = _load_json_value(args.new, args.new_file, "--new", "--new-file")
+        timeout = validate_timeout(args.timeout, flag="--timeout")
+        report = replay(
+            args.token, save_fn, load_fn, old_val, new_val, order=args.order, timeout=timeout
+        )
+    finally:
+        for k in list(sys.modules):
+            if k.startswith("_blackoutpy_user_") and k not in before_user_mods:
+                sys.modules.pop(k, None)
+    sys.stdout.write(report.text)
+    if args.out is not None:
+        try:
+            Path(args.out).write_text(report.text, encoding="utf-8", newline="\n")
+        except OSError as exc:
+            raise UsageError(f"could not write --out file {args.out!r}: {exc.strerror}") from None
+    return report.exit_code
+
+
 def _cmd_demo(gallery_path):
     gallery = _load_gallery(gallery_path)
     rows = []
@@ -384,6 +408,44 @@ def _build_parser():
     )
     p_check.add_argument("--out", default=None, metavar="FILE", help="Also write the report to FILE.")
 
+    p_replay = sub.add_parser(
+        "replay",
+        help="Reproduce a failing world from a bp1 replay token.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Example:\n"
+            "  python -m blackoutpy replay <token> examples/gallery.py:s1_save load "
+            "--old '{\"k\": 1}' --new '{\"k\": 2}'\n"
+        ),
+    )
+    p_replay.add_argument("token", metavar="TOKEN", help="Replay token starting with bp1.")
+    p_replay.add_argument("save", metavar="SAVE", help="FILE.py:function or module:function.")
+    p_replay.add_argument("load", metavar="LOAD", help="FILE.py:function, module:function, or function.")
+    r_old_group = p_replay.add_mutually_exclusive_group(required=True)
+    r_old_group.add_argument("--old", default=None, metavar="JSON", help="Initial value as JSON.")
+    r_old_group.add_argument(
+        "--old-file", default=None, metavar="PATH", help="Read initial JSON value from a UTF-8 file."
+    )
+    r_new_group = p_replay.add_mutually_exclusive_group(required=True)
+    r_new_group.add_argument("--new", default=None, metavar="JSON", help="New value as JSON.")
+    r_new_group.add_argument(
+        "--new-file", default=None, metavar="PATH", help="Read new JSON value from a UTF-8 file."
+    )
+    p_replay.add_argument(
+        "--order",
+        choices=("path,value", "value,path"),
+        default=None,
+        help="Override detected save() parameter order.",
+    )
+    p_replay.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_WORKLOAD_TIMEOUT,
+        metavar="SECONDS",
+        help="Wall-clock limit per workload run (checks get 4x; default: 30).",
+    )
+    p_replay.add_argument("--out", default=None, metavar="FILE", help="Also write the output to FILE.")
+
     sub.add_parser(
         "demo",
         help="Run the five gallery savers and show S1's failing timeline.",
@@ -415,6 +477,8 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
         args = parser.parse_args(raw_args)
         if args.command == "check":
             return _cmd_check(args)
+        if args.command == "replay":
+            return _cmd_replay(args)
         if args.command == "demo":
             return _demo_runner() if _demo_runner is not None else _cmd_demo(gal_path)
         if args.command == "corpus":

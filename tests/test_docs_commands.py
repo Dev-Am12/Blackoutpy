@@ -197,6 +197,34 @@ class DocsCommandsTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 1, msg=proc.stderr.decode("utf-8", "replace"))
             self.assertIn("ATOMICITY   UNSAFE", proc.stdout.decode("utf-8", "replace"))
 
+    def test_documented_replay_command_reproduces_live_token(self):
+        """Both README.md and JUDGES.md document replay, and it reproduces a live S1 token."""
+        target = (
+            "python -m blackoutpy replay <token> examples/gallery.py:s1_save load "
+            """--old '{"a": 1}' --new '{"a": 2}'"""
+        )
+        for path in (README_PATH, JUDGES_PATH):
+            with self.subTest(doc=path.name):
+                self.assertIn(target, path.read_text(encoding="utf-8"))
+        chk = _run_cmd([
+            sys.executable, "-m", "blackoutpy", "check",
+            "examples/gallery.py:s1_save", "load",
+            "--old", '{"a": 1}', "--new", '{"a": 2}',
+        ])
+        self.assertEqual(chk.returncode, 1)
+        tok = next(
+            ln.split("replay token: ", 1)[1]
+            for ln in chk.stdout.decode("utf-8", "replace").splitlines()
+            if ln.startswith("replay token: ")
+        )
+        rep = _run_cmd([
+            sys.executable, "-m", "blackoutpy", "replay", tok,
+            "examples/gallery.py:s1_save", "load",
+            "--old", '{"a": 1}', "--new", '{"a": 2}',
+        ])
+        self.assertEqual(rep.returncode, 1, msg=rep.stderr.decode("utf-8", "replace"))
+        self.assertIn(f"replay:     reproduced token {tok[:20]}...", rep.stdout.decode("utf-8", "replace"))
+
 
 if __name__ == "__main__":
     unittest.main()

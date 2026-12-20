@@ -48,6 +48,12 @@ File form (works identically on every shell once `old.json` and `new.json` exist
 python -m blackoutpy check examples/gallery.py:s1_save load --old-file old.json --new-file new.json
 ```
 
+Replay any printed `bp1.` token against the same saver and inputs (exit `1` when reproduced, `2` if stale or damaged):
+
+```text
+python -m blackoutpy replay <token> examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}'
+```
+
 Add `--model strict|relaxed`, `--torn`, `--order value,path`, `--seed N`, `--timeout SECONDS`, or `--out FILE`.
 
 Exit codes:
@@ -192,6 +198,10 @@ Generated from `hostile/` by `python tools/gen_readme_tables.py --write` (`--che
 | `refused_symlink.py` | os.symlink refused by name | 2 | `os.symlink` |
 | `refused_uuid1.py` | refused uuid1 | 2 | `uuid.uuid1` |
 | `relative_path_outside.py` | relative write outside virtual root | 2 | `outside the virtual root` |
+| `replay_bad_base64.py` | replay bad base64 | 2 | `replay token is damaged:` |
+| `replay_bad_prefix.py` | replay bad prefix | 2 | `not a replay token: expected text that starts with bp1.` |
+| `replay_bad_version.py` | replay bad version | 2 | `replay token has version 2; this Blackoutpy reads version 1` |
+| `replay_missing_key.py` | replay missing key | 2 | `replay token is damaged:` |
 | `slow_load.py` | load sleeping past checks timeout | 2 | `ran longer than` |
 | `ten_thousand_one_byte_writes.py` | ten thousand 1-byte buffered writes | 0 | `ATOMICITY   SAFE` |
 | `text_mode_newline_twin.py` | text-mode write with newline twin | 0 | `ATOMICITY   SAFE` |

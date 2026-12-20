@@ -247,7 +247,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(p_none.returncode, 2)
         self.assertIn("usage:", _decode(p_none.stderr).lower())
 
-        for args in (("--help",), ("check", "--help"), ("demo", "--help"), ("corpus", "--help")):
+        for args in (("--help",), ("check", "--help"), ("replay", "--help"), ("demo", "--help"), ("corpus", "--help")):
             with self.subTest(args=args):
                 p = _run_cli(*args)
                 self.assertEqual(p.returncode, 0)

@@ -64,7 +64,10 @@ def _run_case_in_process(case_path):
     expected_exit, expected_msg, extra_args = _parse_case(case_path)
     out_buf = io.StringIO()
     err_buf = io.StringIO()
-    argv = ["check", f"{case_path}:save", "load", *extra_args]
+    if extra_args and extra_args[0] == "replay":
+        argv = ["replay", extra_args[1], f"{case_path}:save", "load", *extra_args[2:]]
+    else:
+        argv = ["check", f"{case_path}:save", "load", *extra_args]
     with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
         rc = cli.main(argv)
     combined = out_buf.getvalue() + err_buf.getvalue()

@@ -172,9 +172,14 @@ def _select_cause(prop_name, log, k, world):
     return CAUSE_D
 
 
+def oplog_fingerprint(oplog_dict):
+    """Return the canonical 16-hex-char SHA-256 fingerprint of an operation log."""
+    canonical_log = json.dumps(oplog_dict, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return hashlib.sha256(canonical_log).hexdigest()[:16]
+
+
 def make_replay_token(oplog_dict, k, model_name, torn, world, seed):
     """Build a canonical bp1.<base64url> replay token for a failing world."""
-    canonical_log = json.dumps(oplog_dict, separators=(",", ":"), sort_keys=True).encode("utf-8")
     payload = {
         "v": 1,
         "k": k,
@@ -182,7 +187,7 @@ def make_replay_token(oplog_dict, k, model_name, torn, world, seed):
         "torn": bool(torn),
         "world": sorted(op.op_id for op, _ in world.choices),
         "seed": seed,
-        "log": hashlib.sha256(canonical_log).hexdigest()[:16],
+        "log": oplog_fingerprint(oplog_dict),
     }
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     encoded = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
@@ -200,29 +205,58 @@ def _format_search_line(result):
     return f"sampled at crash points {cp_list}: {checked} of {total} worlds"
 
 
-def _format_failure_block(prop_name, record, result, snapshots):
-    fv = record.failing_verdict
-    k = fv.crash_point
-    world = fv.failing_world
+def format_failure_block(
+    prop_name,
+    log,
+    k,
+    model_name,
+    torn,
+    world,
+    oplog_dict,
+    seed,
+    violation_message,
+    *,
+    snapshots=None,
+    shrink_hit_cap=False,
+    shrink_cap=None,
+):
+    """Render one canonical failure block and return (lines, detail_dict)."""
+    snaps = _inode_paths_per_call(log) if snapshots is None else snapshots
     lines = [
         "",
-        f"{prop_name} failure: smallest failing timeline (model: {record.failing_model})",
+        f"{prop_name} failure: smallest failing timeline (model: {model_name})",
     ]
     for idx in range(k):
-        lines.append(f"   {idx + 1}. {_format_step(result.log.calls[idx], snapshots[idx])}")
+        lines.append(f"   {idx + 1}. {_format_step(log.calls[idx], snaps[idx])}")
     lines.append("   ---------- POWER CUT HERE ----------")
-    lines.append(f"   lost:      {_format_lost(result.log, k, world, snapshots)}")
-    recovered = shorten(result.violation_messages.get(prop_name, ""))
+    lines.append(f"   lost:      {_format_lost(log, k, world, snaps)}")
+    recovered = shorten(violation_message)
     lines.append(f"   recovered: {recovered}")
-    cause = _select_cause(prop_name, result.log, k, world)
+    cause = _select_cause(prop_name, log, k, world)
     lines.append(f"   cause:     {cause}")
-    token = make_replay_token(
-        result.recorded.oplog, k, record.failing_model, result.torn, world, result.seed
-    )
-    if record.shrink_hit_cap:
-        lines.append(f"shrink: stopped at {record.shrink_cap} checks")
+    token = make_replay_token(oplog_dict, k, model_name, torn, world, seed)
+    if shrink_hit_cap:
+        lines.append(f"shrink: stopped at {shrink_cap} checks")
     lines.append(f"replay token: {token}")
-    return lines, {"crash_point": k, "model": record.failing_model, "cause": cause, "token": token}
+    return lines, {"crash_point": k, "model": model_name, "cause": cause, "token": token}
+
+
+def _format_failure_block(prop_name, record, result, snapshots):
+    fv = record.failing_verdict
+    return format_failure_block(
+        prop_name,
+        result.log,
+        fv.crash_point,
+        record.failing_model,
+        result.torn,
+        fv.failing_world,
+        result.recorded.oplog,
+        result.seed,
+        result.violation_messages.get(prop_name, ""),
+        snapshots=snapshots,
+        shrink_hit_cap=record.shrink_hit_cap,
+        shrink_cap=record.shrink_cap,
+    )
 
 
 def _largest_multi_sector_write(log):

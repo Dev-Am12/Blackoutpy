@@ -40,6 +40,12 @@ File form (any shell, with UTF-8 JSON files `old.json` and `new.json`):
 python -m blackoutpy check examples/gallery.py:s1_save load --old-file old.json --new-file new.json
 ```
 
+Replay a `bp1.` token printed by `check` (same arguments after the token; exits `1` when reproduced):
+
+```text
+python -m blackoutpy replay <token> examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}'
+```
+
 ## What you should see
 
 - `demo` prints the five-row verdict table (`S1` through `S5`), the full failing timeline for `S1`, and a usage hint.

@@ -32,6 +32,7 @@ from blackoutpy.checks import (  # noqa: E402
     valid_json,
 )
 from blackoutpy.explore import explore  # noqa: E402
+from blackoutpy.replay import replay  # noqa: E402
 from blackoutpy.saver import check_saver  # noqa: E402
 from blackoutpy.session import ack, run_recorded  # noqa: E402
 
@@ -44,6 +45,7 @@ __all__ = [
     "no_zero_filled_tail",
     "old_or_new",
     "records_acked",
+    "replay",
     "run_recorded",
     "valid_json",
 ]

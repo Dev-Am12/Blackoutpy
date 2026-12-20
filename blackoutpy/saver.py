@@ -171,7 +171,9 @@ def check_saver(
         _call_save(save, os.path.join(root, "data", "state.json"), old, resolved_order)
 
     try:
-        old_run = run_recorded(_run_old, dirs=["data"], funcs=(save, load), timeout=workload_timeout)
+        old_run = run_recorded(
+            _run_old, dirs=["data"], funcs=(save, load), timeout=workload_timeout, seed=seed
+        )
     except WorkloadError as exc:
         if order_source == "default" and isinstance(exc.__cause__, TypeError):
             raise UsageError(f"{exc}; {_DISAGREE_TAIL}") from exc.__cause__
@@ -189,7 +191,12 @@ def check_saver(
         ack("new")
 
     main_run = run_recorded(
-        _run_main, dirs=base_dirs, files=base_files, funcs=(save, load), timeout=workload_timeout
+        _run_main,
+        dirs=base_dirs,
+        files=base_files,
+        funcs=(save, load),
+        timeout=workload_timeout,
+        seed=seed,
     )
     _sanity_load(
         main_run.vfs, main_run.root, load, new, "save(new)",
