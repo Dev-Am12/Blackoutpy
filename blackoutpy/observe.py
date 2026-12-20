@@ -54,6 +54,28 @@ def classify_pruning(log, k, observes, *, has_recovery=False):
     return reachable, frozenset(prunable), frozenset(tainted)
 
 
+class ReadTrap:
+    """Records file lookups, directory listings, and inode reads during a check or load."""
+
+    def __init__(self):
+        self.paths = set()
+        self.listed_dirs = set()
+        self.read_inodes = set()
+
+    def on_lookup(self, path, kind):
+        """Record non-directory path lookups (missing paths may exist in other worlds)."""
+        if path != "" and kind != "dir":
+            self.paths.add(path)
+
+    def on_listdir(self, path):
+        """Record a directory listing (names only; never taints or expands by itself)."""
+        self.listed_dirs.add(path)
+
+    def on_inode_read(self, inode):
+        """Record a content or size read on inode."""
+        self.read_inodes.add(inode)
+
+
 def tainted_inodes(log, k, observes, *, has_recovery=False):
     """Return the set of inodes with at least one pruned micro-op at k (M7.8)."""
     _, _, tainted = classify_pruning(log, k, observes, has_recovery=has_recovery)

@@ -132,6 +132,10 @@ Verdicts:
   `uuid.uuid1` and `uuid.getnode` are refused (`use uuid.uuid4 or uuid.uuid5`). Not seeded: `datetime.datetime.now`
   (implemented in C) and `from time import time` aliases (not swept; use `time.time()`). `from uuid import uuid4`
   works because `uuid.uuid4` reads `os.urandom` at call time.
+- Observation contract and pruning: `check_saver` collects the paths `load` reads under a read trap and prunes
+  unrelated writes/truncates (`explore(..., observes=None)` disables pruning). Reading a file outside `observes` or
+  a tainted inode expands `observes` and re-explores up to 3 rounds (printing `observation: expanded to include ...`);
+  directory listings read names only and expand nothing. Non-converging dynamic reads exit 2.
 - Wall-clock limits: an internal watchdog thread stops each workload run after 30 seconds and each property's checks
   after 120 seconds (adjustable via `--timeout SECONDS`; checks get four times that) using
   `PyThreadState_SetAsyncExc` with `TimeLimitError` (exit 2). Code blocked inside a single C call cannot be
@@ -180,6 +184,8 @@ Generated from `hostile/` by `python tools/gen_readme_tables.py --write` (`--che
 | `double_close.py` | double close caught as OSError | 0 | `ATOMICITY   SAFE` |
 | `endless_loop_load.py` | endless loop in load stopped by watchdog | 2 | `ran longer than` |
 | `endless_loop_save.py` | endless loop in save stopped by watchdog | 2 | `ran longer than` |
+| `fallback_load.py` | fallback load | 1 | `observation: expanded to include data/state.json.bak` |
+| `listdir_load.py` | listdir load | 0 | `ATOMICITY   SAFE` |
 | `long_filename.py` | 180-character filename in safe save | 0 | `ATOMICITY   SAFE` |
 | `mod_asyncio.py` | asyncio.run refused by name | 2 | `asyncio.run` |
 | `mod_mmap.py` | mmap.mmap refused by name | 2 | `mmap.mmap` |

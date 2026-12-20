@@ -13,6 +13,7 @@ from blackoutpy.errors import (
 )
 from blackoutpy.explore import explore_properties
 from blackoutpy.limits import DEFAULT_CHECKS_TIMEOUT, DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
+from blackoutpy.observe import ReadTrap
 from blackoutpy.report import build_saver_report, shorten
 from blackoutpy.session import ack, activate, run_recorded
 
@@ -93,8 +94,9 @@ def _snapshot_vfs(vfs, dpath=""):
 
 def _sanity_load(vfs, root, load, expected, label, funcs=(), timeout=DEFAULT_CHECKS_TIMEOUT):
     path = os.path.join(root, "data", "state.json")
+    trap = ReadTrap()
     try:
-        with activate(vfs, root=root, funcs=(load, *funcs)):
+        with activate(vfs, root=root, funcs=(load, *funcs), read_trap=trap):
             try:
                 with time_limit(timeout):
                     value = load(path)
@@ -113,6 +115,7 @@ def _sanity_load(vfs, root, load, expected, label, funcs=(), timeout=DEFAULT_CHE
             f"load() returned {shorten(repr(value))} instead of {shorten(repr(expected))} "
             f"after {label}; {_DISAGREE_TAIL}"
         )
+    return trap
 
 
 def _make_atomicity_check(load, old_val, new_val):
@@ -198,10 +201,12 @@ def check_saver(
         timeout=workload_timeout,
         seed=seed,
     )
-    _sanity_load(
+    load_trap = _sanity_load(
         main_run.vfs, main_run.root, load, new, "save(new)",
         funcs=(save, load), timeout=checks_timeout,
     )
+    initial_observes = sorted({"data/state.json", *load_trap.paths})
+    initial_observes.extend({"list": d} for d in sorted(load_trap.listed_dirs))
 
     properties = {
         "ATOMICITY": _make_atomicity_check(load, old, new),
@@ -216,6 +221,7 @@ def check_saver(
         max_states=max_states,
         funcs=(save, load),
         timeout=checks_timeout,
+        observes=initial_observes,
     )
     save_name = getattr(save, "__name__", repr(save))
     loader_name = getattr(load, "__name__", repr(load))

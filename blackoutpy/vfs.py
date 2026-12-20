@@ -86,6 +86,11 @@ class Vfs:
         self._next_inode = len(setup_files) + 1
         self._total_written = 0
         self._calls = []
+        self._read_trap = None
+
+    def set_read_trap(self, trap):
+        """Attach or clear a ReadTrap notified on read, size, lookup, and listdir."""
+        self._read_trap = trap
 
     def _check_call_cap(self):
         if len(self._calls) >= MAX_RECORDED_CALLS:
@@ -255,11 +260,16 @@ class Vfs:
         buf = self._require_inode(inode)
         _require_nonneg_int(offset, "offset")
         _require_nonneg_int(n, "n")
+        if self._read_trap is not None:
+            self._read_trap.on_inode_read(inode)
         return bytes(buf[offset : offset + n])
 
     def size(self, inode):
         """Return the current volatile size in bytes of inode."""
-        return len(self._require_inode(inode))
+        buf = self._require_inode(inode)
+        if self._read_trap is not None:
+            self._read_trap.on_inode_read(inode)
+        return len(buf)
 
     def _record_sync(self, kind, inode, fail):
         self._require_inode(inode)
@@ -301,14 +311,21 @@ class Vfs:
             for part in parent.split("/"):
                 entry = self._entries.get((cur_dir, part))
                 if entry is None or entry[0] != "dir":
+                    if self._read_trap is not None:
+                        self._read_trap.on_lookup(path, None)
                     return None
                 cur_dir = part if cur_dir == "" else f"{cur_dir}/{part}"
-        return self._entries.get((parent, name))
+        entry = self._entries.get((parent, name))
+        if self._read_trap is not None:
+            self._read_trap.on_lookup(path, entry[0] if entry is not None else None)
+        return entry
 
     def listdir(self, path):
         """Return the sorted list of entry names inside directory path (root is '')."""
         validate_path(path, allow_root=True, label="path")
         self._require_dir(path)
+        if self._read_trap is not None:
+            self._read_trap.on_listdir(path)
         return sorted(name for d, name in self._entries if d == path)
 
     def oplog(self):

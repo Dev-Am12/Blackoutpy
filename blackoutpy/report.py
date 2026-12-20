@@ -307,6 +307,9 @@ def build_saver_report(save_name, params_text, order, order_source, loader_name,
                 f"note:       a write of {nbytes} bytes spans {sectors} sectors; "
                 "rerun with --torn to test torn writes"
             )
+    if result.expanded_observes:
+        names = ", ".join(sorted(result.expanded_observes))
+        lines.append(f"observation: expanded to include {names}")
     lines.extend([
         f"search:     {_format_search_line(result)}",
         "",

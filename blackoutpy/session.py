@@ -54,7 +54,7 @@ def _keep_patch_rmtree(saved, saved_temp):
 
 
 @contextmanager
-def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED, funcs=()):
+def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED, funcs=(), read_trap=None):
     """Install interception, tempdir, alias sweep, bytecode guard, and tripwire."""
     global _CURRENT_VFS
     fds = FakeFds(vfs)
@@ -71,12 +71,14 @@ def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED, funcs=()
     prev_dwb = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     prev_trip = tripwire.set_active(True)
+    vfs.set_read_trap(read_trap)
     prev = _CURRENT_VFS
     _CURRENT_VFS = vfs
     try:
         yield vfs
     finally:
         _CURRENT_VFS = prev
+        vfs.set_read_trap(None)
         tripwire.set_active(prev_trip)
         sys.dont_write_bytecode = prev_dwb
         end_error_recording(prev_errors)
