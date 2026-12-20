@@ -2,19 +2,17 @@
 
 from pathlib import Path
 import re
-import shlex
-import subprocess
-import sys
 import tempfile
 import unittest
+import sys
+
+from tools import claim_check
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 README_PATH = REPO_ROOT / "README.md"
 JUDGES_PATH = REPO_ROOT / "JUDGES.md"
 
-_FORBIDDEN_SUBSTRINGS = ("PLAN.md", "CONTEXT_PACK.md", "STARTER_PROMPTS.md", "Draft 3")
-_CMD_RE = re.compile(r"^\$ (.+?)\s+# exit (\d+)$")
 _DECISION_REF_RE = re.compile(r"\b[Dd]-(\d{2})\b")
 
 
@@ -30,86 +28,10 @@ def _missing_decision_refs(markdown_text, valid_ids):
     return sorted(found - valid_ids)
 
 
-def _check_doc_command_line(line, is_ps, cmd_cache):
-    """Run one '$ ... # exit N' line and return (ran, mismatch_msg_or_None)."""
-    match = _CMD_RE.match(line)
-    if not match:
-        return False, None
-    cmd_text, expected_str = match.group(1), match.group(2)
-    expected = int(expected_str)
-    argv = _to_argv(cmd_text, is_ps)
-    if argv[1:4] == ["-m", "unittest", "discover"]:
-        if expected != 0:
-            return True, f"expected exit 0 for unittest line, got {expected}"
-        return True, None
-    if "--materialize" in argv:
-        idx = argv.index("--materialize")
-        with tempfile.TemporaryDirectory() as tmp_mat:
-            run_argv = list(argv)
-            run_argv[idx + 1] = str(Path(tmp_mat) / "out")
-            proc = _run_cmd(run_argv)
-    else:
-        key = tuple(argv)
-        if key not in cmd_cache:
-            cmd_cache[key] = _run_cmd(argv)
-        proc = cmd_cache[key]
-    if proc.returncode != expected:
-        return True, (
-            f"expected exit {expected}, got {proc.returncode} for {cmd_text!r}\n"
-            f"stdout: {proc.stdout.decode('utf-8', 'replace')}\n"
-            f"stderr: {proc.stderr.decode('utf-8', 'replace')}"
-        )
-    return True, None
-
-_POWERSHELL_EQUIVALENTS = {
-    "python -m blackoutpy demo": ["-m", "blackoutpy", "demo"],
-    "python -m blackoutpy corpus": ["-m", "blackoutpy", "corpus"],
-    (
-        "python -m blackoutpy check examples/gallery.py:s1_save load "
-        """--old '{\\"a\\": 1}' --new '{\\"a\\": 2}'"""
-    ): [
-        "-m", "blackoutpy", "check", "examples/gallery.py:s1_save", "load",
-        "--old", '{"a": 1}', "--new", '{"a": 2}',
-    ],
-    (
-        "python -m blackoutpy check examples/gallery.py:s5_save load "
-        """--old '{\\"a\\": 1}' --new '{\\"a\\": 2}'"""
-    ): [
-        "-m", "blackoutpy", "check", "examples/gallery.py:s5_save", "load",
-        "--old", '{"a": 1}', "--new", '{"a": 2}',
-    ],
-    "python -m unittest discover -s tests": ["-m", "unittest", "discover", "-s", "tests"],
-}
-
-
-def _parse_blocks(markdown_text):
-    """Return list of (prev_heading_or_label, info_string, lines) for fenced blocks."""
-    blocks = []
-    lines = markdown_text.splitlines()
-    in_fence = False
-    info = ""
-    context = ""
-    current = []
-    for idx, line in enumerate(lines):
-        if not in_fence:
-            if line.startswith("```"):
-                in_fence = True
-                info = line[3:].strip()
-                context = "\n".join(lines[max(0, idx - 3) : idx]).lower()
-                current = []
-        else:
-            if line.strip() == "```":
-                blocks.append((context, info, current))
-                in_fence = False
-            else:
-                current.append(line)
-    return blocks
-
-
 def _check_prose_rules(text):
     """Check forbidden strings, 120-char line limit outside fences, and stray '$ ' lines."""
     errors = []
-    for token in _FORBIDDEN_SUBSTRINGS:
+    for token in claim_check.FORBIDDEN_SUBSTRINGS:
         if token in text:
             errors.append(f"forbidden reference {token!r}")
     in_fence = False
@@ -136,50 +58,16 @@ def _extract_section_blocks(markdown_text, heading):
     for part in parts[1:]:
         title, _, body = part.partition("\n")
         if title.strip() == heading:
-            return [lines for _, info, lines in _parse_blocks(body) if info == "text"]
+            return [lines for _, info, lines in claim_check.parse_blocks(body) if info == "text"]
     return []
 
 
-def _to_argv(cmd_text, is_powershell):
-    """Convert a documented command line into a subprocess argument list."""
-    if is_powershell:
-        if cmd_text not in _POWERSHELL_EQUIVALENTS:
-            raise AssertionError(f"unmapped PowerShell command in docs: {cmd_text!r}")
-        return [sys.executable, *_POWERSHELL_EQUIVALENTS[cmd_text]]
-    tokens = shlex.split(cmd_text, posix=True)
-    if tokens and tokens[0] == "python":
-        tokens[0] = sys.executable
-    return tokens
-
-
-_REPO_PREFIXES = (
-    "blackoutpy/", "tools/", "examples/", "tests/", "docs/", "hostile/", "evidence/",
-)
-_BACKTICK_RE = re.compile(r"`([^`\n]+)`")
-
-
-def _missing_repo_paths(markdown_text, repo_root=REPO_ROOT):
-    """Return sorted backticked repo-prefixed paths that do not exist under repo_root."""
-    missing = set()
-    for token in _BACKTICK_RE.findall(markdown_text):
-        candidate = token.strip().split(":", 1)[0]
-        if not candidate.startswith(_REPO_PREFIXES):
-            continue
-        if any(ch in candidate for ch in ("*", "<", ">", " ")):
-            continue
-        if not (repo_root / candidate).exists():
-            missing.add(candidate)
-    return sorted(missing)
-
-
-def _run_cmd(argv):
-    return subprocess.run(
-        argv,
-        cwd=str(REPO_ROOT),
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
+_check_doc_command_line = claim_check.check_doc_command_line
+_parse_blocks = claim_check.parse_blocks
+_to_argv = claim_check.to_argv
+_missing_repo_paths = claim_check.missing_repo_paths
+_run_cmd = claim_check.run_cmd
+_CMD_RE = claim_check.CMD_RE
 
 
 class DocsCommandsTests(unittest.TestCase):

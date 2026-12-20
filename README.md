@@ -161,6 +161,7 @@ Generated from `tests/golden_verdicts.json` by `python tools/gen_readme_tables.p
 | Conformance on `posix` | `python tools/conformance.py --programs 5000` | `evidence/conformance_full_posix.json` |
 | Golden corpus (S1 to S9) | `python -m blackoutpy corpus` | `tests/golden_verdicts.json` |
 | Kill cross-check (POSIX CI only) | `python tools/kill_crosscheck.py` | none (POSIX CI only) |
+| every documented command and number is checked | `python tools/claim_check.py` | none (runs live) |
 
 ```text
 $ python -m blackoutpy corpus   # exit 0

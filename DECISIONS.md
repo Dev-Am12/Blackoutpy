@@ -692,4 +692,14 @@ The entries below record planning-level decisions that originally used shorthand
   - Leaving the trade-off unrecorded: rejected because AGENTS.md flags large modules and calls for documenting the decision.
 - **Consequences:** Maintenance risk stays contained while all public interfaces, classification tables, and restoration invariants remain covered by existing tests.
 
+## D-73: Shared claim_check parser, single-source forbidden list, and unweakened doc/claim tests
+
+- **Decision:** Move the fenced-block parser, command runner, PowerShell command mapping, backticked-path checker, and `FORBIDDEN_SUBSTRINGS` tuple into `tools/claim_check.py`, and import them from `tests/test_docs_commands.py` and `tests/test_claim_check.py`. Exclude only `tools/claim_check.py` itself from the text scan of check `(f)` (its filename is still checked). Split check `(c)` between the `<!-- BEGIN conformance-table -->` region and the preceding three-column rows of `## Verification`, and share `cmd_cache` between checks `(a)` and `(d)` so `corpus` runs once per invocation. Keep `tests/test_docs_commands.py` and `tests/test_claim_check.py::test_cli_passes_on_repository` both running their full checks without cross-test skipping.
+- **Context:** Step 5.3 consolidates repository claim verification into one runnable CLI tool executed by CI on Linux Python 3.12 while avoiding duplication of parsing rules or obfuscating the stray-artifact list.
+- **Alternatives rejected:**
+  - Duplicating the command parser and forbidden-string list in both `tools/claim_check.py` and `tests/test_docs_commands.py`: rejected because the two copies could drift.
+  - Obfuscating the forbidden substrings so `claim_check.py` could scan itself: rejected because reviewers need to read the exact rule plainly.
+  - Skipping `diff_reference.py --quick` inside `test_docs_commands.py` or depending on test execution order: rejected because every test must remain valid when run alone and unweakened.
+- **Consequences:** Standalone `python tools/claim_check.py` checks every claim with one line per check, `tests/test_docs_commands.py` reuses the shared helpers, and the quick tier remains honest even though it executes `diff_reference.py --quick` from both the standalone docs test and the end-to-end `claim_check.py` CLI test.
+
 
