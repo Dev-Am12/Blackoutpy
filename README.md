@@ -54,8 +54,9 @@ Replay any printed `bp1.` token against the same saver and inputs (exit `1` when
 python -m blackoutpy replay <token> examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}'
 ```
 
-Add `--model strict|relaxed`, `--torn`, `--fsync-fail N|each`, `--barriers`, `--order value,path`, `--seed N`,
-`--timeout SECONDS`, or `--out FILE`.
+Add `--model strict|relaxed`, `--torn`, `--fsync-fail N|each`, `--barriers`, `--materialize DIR`, `--order value,path`,
+`--seed N`, `--timeout SECONDS`, or `--out FILE`. `--materialize DIR` writes each failing world's full tree and
+`TIMELINE.txt` under an empty or new folder `DIR` (leaving it uncreated when nothing fails).
 
 Exit codes:
 

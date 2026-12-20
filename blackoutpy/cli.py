@@ -224,6 +224,7 @@ def _cmd_check(args):
             timeout=timeout,
             fsync_fail=fsync_fail,
             barriers=args.barriers,
+            materialize=args.materialize,
         )
     finally:
         for k in list(sys.modules):
@@ -421,6 +422,12 @@ def _build_parser():
         "--barriers",
         action="store_true",
         help="Rank recorded fsync, fdatasync, and directory fsync calls by removing each in turn.",
+    )
+    p_check.add_argument(
+        "--materialize",
+        default=None,
+        metavar="DIR",
+        help="Write each failing world's full disk tree and TIMELINE.txt under DIR.",
     )
     p_check.add_argument("--seed", type=int, default=DEFAULT_SEED, help="RNG seed for sampling.")
     p_check.add_argument(

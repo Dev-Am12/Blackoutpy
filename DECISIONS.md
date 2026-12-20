@@ -578,5 +578,16 @@ Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks wh
   - Hard-coding stdlib directory paths: rejected for portability across virtual environments, operating systems, and Python versions.
 - **Consequences:** `demo`, reports without `--barriers`, canonical logs, and replay tokens stay byte-identical; `--barriers` cleanly reports `LOAD-BEARING`, `REDUNDANT ALONE`, and `NEEDED TOGETHER` sites using user-facing basenames and line numbers.
 
+## D-62: Materializing full persisted trees of failing worlds to an empty or new directory
+
+- **Decision:** Add `blackoutpy/materialize.py` (`validate_materialize_dir`, `materialize_report`) and wire `materialize=None` on `check_saver()` and `--materialize DIR` on `check`. Store failing-world tuples `(prop_name, log, world, timeline_text)` on `Report.failing_worlds` (default `()`), preserving `Report.failing_details` unchanged. Rebuild each failing property's entire persisted disk tree via `blackoutpy.worlds.apply_world()` (skipping entries whose parent directory is absent), writing empty directories, unobserved files with exact bytes, and `TIMELINE.txt` (UTF-8, LF, matching the failure block from `{PROP} failure:` through `replay token:`). Validate upfront that `DIR` is absent or an empty directory, refuse absolute or parent-traversal names before writing, turn `OSError` into `UsageError` (exit `2`), and leave `DIR` uncreated when nothing fails (printing `materialize: nothing to write, no failing world`).
+- **Context:** Inspecting a failing world in a real folder lets developers reproduce `load()` failures directly with standard tools; materializing only observed paths would hide unobserved files and empty directories created by the saver.
+- **Alternatives rejected:**
+  - Materializing only `observes` items: rejected because unobserved files and empty directories belong to the real disk state.
+  - Overwriting or deleting a non-empty `DIR`: rejected to avoid destroying user files.
+  - Creating an empty `DIR` when all checks pass: rejected so passing runs leave the real filesystem untouched.
+- **Consequences:** Failing runs produce inspectable `atomicity/` and `durability/` trees matching `apply_world()` byte-for-byte with real `load()` reproducing the reported error, while passing runs, `demo`, and reports without `--materialize` stay unchanged.
+
+
 
 

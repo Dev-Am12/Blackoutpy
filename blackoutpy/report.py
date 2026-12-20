@@ -41,6 +41,7 @@ class Report:
     oplog: dict
     failing_details: dict
     barriers: list | None = None
+    failing_worlds: tuple = ()
 
     def __str__(self):
         return self.text
@@ -296,6 +297,7 @@ def build_saver_report(
     *,
     fsync_info=None,
     barrier_info=None,
+    materialize_requested=False,
 ):
     """Render a deterministic ASCII report for check_saver()."""
     models_text = "strict, relaxed" if result.model == "both" else result.model
@@ -345,6 +347,7 @@ def build_saver_report(
         lines.extend(barrier_info["lines"])
 
     failing_details = {}
+    failing_worlds = []
     if fsync_info is not None and fsync_info["mode"] == "each":
         for prop_name in ("ATOMICITY", "DURABILITY"):
             p_res, rec, ff_idx = fsync_info["prop_results"][prop_name]
@@ -355,6 +358,8 @@ def build_saver_report(
                 )
                 lines.extend(block)
                 failing_details[prop_name] = detail
+                timeline_text = "\n".join(block[1:]) + "\n"
+                failing_worlds.append((prop_name, p_res.log, rec.failing_verdict.failing_world, timeline_text))
         exit_code = 1 if failing_details else 0
     else:
         ff_idx = fsync_info["call"] if fsync_info is not None else None
@@ -367,7 +372,12 @@ def build_saver_report(
                 )
                 lines.extend(block)
                 failing_details[prop_name] = detail
+                timeline_text = "\n".join(block[1:]) + "\n"
+                failing_worlds.append((prop_name, result.log, rec.failing_verdict.failing_world, timeline_text))
         exit_code = result.exit_code
+
+    if materialize_requested and not failing_worlds:
+        lines.append("materialize: nothing to write, no failing world")
 
     text = "\n".join(lines) + "\n"
     return Report(
@@ -377,4 +387,5 @@ def build_saver_report(
         oplog=result.recorded.oplog,
         failing_details=failing_details,
         barriers=None if barrier_info is None else list(barrier_info["entries"]),
+        failing_worlds=tuple(failing_worlds),
     )

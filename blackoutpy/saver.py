@@ -16,6 +16,7 @@ from blackoutpy.barriers import barrier_report
 from blackoutpy.explore import explore_properties
 from blackoutpy.faults import parse_fsync_fail
 from blackoutpy.limits import DEFAULT_CHECKS_TIMEOUT, DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
+from blackoutpy.materialize import materialize_report, validate_materialize_dir
 from blackoutpy.observe import ReadTrap
 from blackoutpy.report import build_saver_report, shorten
 from blackoutpy.session import ack, activate, run_recorded
@@ -285,6 +286,7 @@ def check_saver(
     timeout=DEFAULT_WORKLOAD_TIMEOUT,
     fsync_fail=None,
     barriers=False,
+    materialize=None,
 ):
     """Check atomicity and durability of save/load across power cuts and return a Report."""
     workload_timeout = None if timeout is None else validate_timeout(timeout)
@@ -292,6 +294,8 @@ def check_saver(
     resolved_ff = parse_fsync_fail(fsync_fail)
     if barriers and resolved_ff is not None:
         raise UsageError("--barriers cannot be combined with --fsync-fail")
+    if materialize is not None:
+        validate_materialize_dir(materialize)
     if old == new:
         raise UsageError(EQUAL_OLD_NEW_MSG)
     resolved_order, order_source, params_text = _detect_order(save, order)
@@ -410,7 +414,7 @@ def check_saver(
             observes=initial_observes,
             baseline_result=result,
         )
-    return build_saver_report(
+    report = build_saver_report(
         save_name,
         params_text,
         resolved_order,
@@ -420,4 +424,8 @@ def check_saver(
         result,
         fsync_info=fsync_info,
         barrier_info=barrier_info,
+        materialize_requested=materialize is not None,
     )
+    if materialize is not None and report.failing_worlds:
+        materialize_report(materialize, report)
+    return report
