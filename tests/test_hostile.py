@@ -4,14 +4,17 @@ import ast
 import contextlib
 import importlib
 import io
+import ntpath
 import os
 from pathlib import Path
+import posixpath
 import shlex
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from blackoutpy import classification, cli, explore
 from blackoutpy.session import VIRTUAL_ROOT, activate
@@ -263,6 +266,81 @@ class HostileSuiteTests(unittest.TestCase):
                     self.assertEqual(st.st_size, 7)
             finally:
                 os.close(real_fd)
+
+    def test_G_relative_path_message_and_ntpath_313_rule(self):
+        """Relative paths give the actionable message across posixpath, ntpath, and 3.13 isabs."""
+        from blackoutpy.errors import UnsupportedCallError, reject_outside_root
+
+        # Relative POSIX and Windows paths (including drive-relative C:rel.tmp).
+        for path, root, mod in (
+            ("rel_state.tmp", "/__blackoutpy__/root", posixpath),
+            ("sub/rel_state.tmp", "/__blackoutpy__/root", posixpath),
+            ("rel_state.tmp", r"Z:\__blackoutpy__\root", ntpath),
+            (r"C:rel_state.tmp", r"Z:\__blackoutpy__\root", ntpath),
+        ):
+            with self.subTest(path=path, mod=mod.__name__):
+                with self.assertRaises(UnsupportedCallError) as ctx:
+                    reject_outside_root(path, root, path_mod=mod)
+                self.assertEqual(
+                    str(ctx.exception),
+                    f"relative path '{path}' resolves against the real working directory, "
+                    "outside the virtual root; build paths from the path argument that save() receives",
+                )
+
+        # Simulate Python 3.13 ntpath.isabs (requires both drive and root).
+        def _isabs_313(raw):
+            drv, rest = ntpath.splitdrive(raw)
+            return bool(drv) and rest[:1] in ("\\", "/")
+
+        with mock.patch.object(ntpath, "isabs", _isabs_313):
+            with self.assertRaises(UnsupportedCallError) as ctx_rel:
+                reject_outside_root("rel.tmp", r"Z:\__blackoutpy__\root", path_mod=ntpath)
+            self.assertIn("relative path 'rel.tmp' resolves against the real working directory", str(ctx_rel.exception))
+            with self.assertRaises(UnsupportedCallError) as ctx_abs:
+                reject_outside_root(r"C:\outside.tmp", r"Z:\__blackoutpy__\root", path_mod=ntpath)
+            self.assertIn("write access outside the virtual root is not allowed", str(ctx_abs.exception))
+            with self.assertRaises(UnsupportedCallError) as ctx_rooted:
+                reject_outside_root(r"\outside.tmp", r"Z:\__blackoutpy__\root", path_mod=ntpath)
+            self.assertIn("write access outside the virtual root is not allowed", str(ctx_rooted.exception))
+
+        # Absolute POSIX path keeps existing message.
+        with self.assertRaises(UnsupportedCallError) as ctx_posix_abs:
+            reject_outside_root("/tmp/outside.tmp", "/__blackoutpy__/root", path_mod=posixpath)
+        self.assertIn("write access outside the virtual root is not allowed", str(ctx_posix_abs.exception))
+
+        # Also check hostile/relative_path_write.py produces the full exact message through CLI.
+        rc_rel, combined_rel = _run_case_in_process(HOSTILE_DIR / "relative_path_write.py")
+        self.assertEqual(rc_rel, 2)
+        self.assertIn(
+            "relative path 'rel_state.tmp' resolves against the real working directory, "
+            "outside the virtual root; build paths from the path argument that save() receives",
+            combined_rel,
+        )
+
+        # Allowed twin building its temp path from the path argument reaches a verdict.
+        from blackoutpy import check_saver
+        import json
+
+        def save_twin(path, value):
+            dirpath = os.path.dirname(path)
+            tmp = os.path.join(dirpath, "state.json.tmp")
+            with open(tmp, "wb") as fh:
+                fh.write(json.dumps(value).encode("utf-8"))
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+            dfd = os.open(dirpath, os.O_RDONLY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+
+        def load_twin(path):
+            with open(path, "rb") as fh:
+                return json.loads(fh.read().decode("utf-8"))
+
+        rep = check_saver(save_twin, load_twin, {"a": 1}, {"a": 2})
+        self.assertEqual(rep.exit_code, 0)
 
 
 if __name__ == "__main__":

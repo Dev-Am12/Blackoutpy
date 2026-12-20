@@ -398,7 +398,12 @@ def explore(
         properties = {"CHECK": check}
         check_funcs = (check,)
     recorded = run_recorded(
-        workload, dirs=dirs, files=files, funcs=(workload, *check_funcs), timeout=workload_timeout
+        workload,
+        dirs=dirs,
+        files=files,
+        funcs=(workload, *check_funcs),
+        timeout=workload_timeout,
+        seed=seed,
     )
     return explore_properties(
         recorded,

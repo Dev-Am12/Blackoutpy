@@ -178,14 +178,14 @@ Generated from `hostile/` by `python tools/gen_readme_tables.py --write` (`--che
 | `ack_twice_same_token.py` | ack called twice with same token | 0 | `ATOMICITY   SAFE` |
 | `alias_import_save.py` | from os import fsync, replace | 0 | `ATOMICITY   SAFE` |
 | `attr_import_save.py` | attribute-style os.fsync/os.replace twin | 0 | `ATOMICITY   SAFE` |
-| `det_time_twin.py` | det time twin | 0 | `ATOMICITY   SAFE` |
-| `det_uuid4_twin.py` | det uuid4 twin | 0 | `ATOMICITY   SAFE` |
+| `det_time_twin.py` | time.time_ns temp filename is deterministic by seed | 0 | `ATOMICITY   SAFE` |
+| `det_uuid4_twin.py` | uuid.uuid4 temp filename is deterministic by seed | 0 | `ATOMICITY   SAFE` |
 | `dotdot_escape.py` | .. escape past virtual root | 2 | `outside the virtual root` |
 | `double_close.py` | double close caught as OSError | 0 | `ATOMICITY   SAFE` |
 | `endless_loop_load.py` | endless loop in load stopped by watchdog | 2 | `ran longer than` |
 | `endless_loop_save.py` | endless loop in save stopped by watchdog | 2 | `ran longer than` |
-| `fallback_load.py` | fallback load | 1 | `observation: expanded to include data/state.json.bak` |
-| `listdir_load.py` | listdir load | 0 | `ATOMICITY   SAFE` |
+| `fallback_load.py` | fallback .bak expands observes | 1 | `observation: expanded to include data/state.json.bak` |
+| `listdir_load.py` | os.listdir in load does not expand observation set | 0 | `ATOMICITY   SAFE` |
 | `long_filename.py` | 180-character filename in safe save | 0 | `ATOMICITY   SAFE` |
 | `mod_asyncio.py` | asyncio.run refused by name | 2 | `asyncio.run` |
 | `mod_mmap.py` | mmap.mmap refused by name | 2 | `mmap.mmap` |
@@ -194,7 +194,7 @@ Generated from `hostile/` by `python tools/gen_readme_tables.py --write` (`--che
 | `mod_sync_twin.py` | synchronous single-thread safe save twin | 0 | `ATOMICITY   SAFE` |
 | `mod_threading.py` | threading.Thread.start refused by name | 2 | `threading.Thread.start` |
 | `no_file_ops.py` | workload making no file change | 2 | `made no file change` |
-| `nondet_datetime.py` | nondet datetime | 2 | `datetime` |
+| `nondet_datetime.py` | datetime.now causes nondeterminism error with hint | 2 | `datetime` |
 | `os_error_exclusive_exists.py` | mode x on existing file caught | 0 | `ATOMICITY   SAFE` |
 | `os_error_missing_file.py` | missing file open caught | 0 | `ATOMICITY   SAFE` |
 | `os_error_open_dir.py` | open directory for write caught | 0 | `ATOMICITY   SAFE` |
@@ -204,12 +204,13 @@ Generated from `hostile/` by `python tools/gen_readme_tables.py --write` (`--che
 | `refused_os_sync.py` | os.sync refused by name (POSIX) | 2 | `os.sync` |
 | `refused_rmtree.py` | shutil.rmtree refused by name | 2 | `shutil.rmtree` |
 | `refused_symlink.py` | os.symlink refused by name | 2 | `os.symlink` |
-| `refused_uuid1.py` | refused uuid1 | 2 | `uuid.uuid1` |
+| `refused_uuid1.py` | uuid.uuid1 refused by name even on lazy import | 2 | `uuid.uuid1` |
 | `relative_path_outside.py` | relative write outside virtual root | 2 | `outside the virtual root` |
-| `replay_bad_base64.py` | replay bad base64 | 2 | `replay token is damaged:` |
-| `replay_bad_prefix.py` | replay bad prefix | 2 | `not a replay token: expected text that starts with bp1.` |
-| `replay_bad_version.py` | replay bad version | 2 | `replay token has version 2; this Blackoutpy reads version 1` |
-| `replay_missing_key.py` | replay missing key | 2 | `replay token is damaged:` |
+| `relative_path_write.py` | relative write explains path arg | 2 | `relative path 'rel_state.tmp' resolves against` |
+| `replay_bad_base64.py` | replay rejects damaged base64 token | 2 | `replay token is damaged:` |
+| `replay_bad_prefix.py` | bad replay prefix | 2 | `not a replay token: expected text that starts with bp1.` |
+| `replay_bad_version.py` | bad replay version | 2 | `replay token has version 2; this Blackoutpy reads version 1` |
+| `replay_missing_key.py` | replay rejects token missing required keys | 2 | `replay token is damaged:` |
 | `slow_load.py` | load sleeping past checks timeout | 2 | `ran longer than` |
 | `ten_thousand_one_byte_writes.py` | ten thousand 1-byte buffered writes | 0 | `ATOMICITY   SAFE` |
 | `text_mode_newline_twin.py` | text-mode write with newline twin | 0 | `ATOMICITY   SAFE` |

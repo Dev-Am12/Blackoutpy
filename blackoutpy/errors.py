@@ -1,5 +1,13 @@
 """Exception hierarchy for Blackoutpy (all carry exit_code = 2) and error recording."""
 
+import ntpath
+import os
+
+
+EQUAL_OLD_NEW_MSG = (
+    "old and new are equal: nothing changes, so a lost save cannot be told "
+    "from a completed one; pass two different values"
+)
 
 SWALLOWED_SUFFIX = (
     "; the code under test caught this error and carried on, "
@@ -75,3 +83,30 @@ def raise_if_swallowed(recorded_errors, raised=None):
     if raised is None:
         raise type(first)(f"{first}{SWALLOWED_SUFFIX}")
     raise type(first)(f"{first}{SWALLOWED_SUFFIX}") from raised
+
+
+def is_absolute_path(raw, path_mod=None):
+    """Version-independent absolute-path check (ntpath.isabs changed in Python 3.13)."""
+    mod = os.path if path_mod is None else path_mod
+    is_win = mod is ntpath or getattr(mod, "sep", "/") == "\\"
+    if not is_win:
+        return mod.isabs(raw)
+    return mod.splitdrive(raw)[1][:1] in ("\\", "/")
+
+
+def reject_outside_root(path, root, *, path_mod=None):
+    """Record and raise UnsupportedCallError for a disallowed path outside the virtual root."""
+    if not (isinstance(path, int) and not isinstance(path, bool)):
+        try:
+            raw = os.fspath(path)
+        except TypeError:
+            raw = None
+        if isinstance(raw, str) and not is_absolute_path(raw, path_mod=path_mod):
+            raise_tool_error(UnsupportedCallError(
+                f"relative path '{raw}' resolves against the real working directory, "
+                "outside the virtual root; build paths from the path argument that save() receives"
+            ))
+    raise_tool_error(UnsupportedCallError(
+        f"write access outside the virtual root is not allowed: {path!r} "
+        f"(save under {root!r} instead)"
+    ))

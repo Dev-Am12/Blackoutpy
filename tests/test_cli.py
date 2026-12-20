@@ -247,11 +247,19 @@ class CliTests(unittest.TestCase):
         self.assertEqual(p_none.returncode, 2)
         self.assertIn("usage:", _decode(p_none.stderr).lower())
 
-        for args in (("--help",), ("check", "--help"), ("replay", "--help"), ("demo", "--help"), ("corpus", "--help")):
+        p_top = _run_cli("--help")
+        self.assertEqual(p_top.returncode, 0)
+        self.assertIn("Example:", _decode(p_top.stdout))
+
+        from blackoutpy import cli
+
+        for args in (("check", "--help"), ("replay", "--help"), ("demo", "--help"), ("corpus", "--help")):
             with self.subTest(args=args):
-                p = _run_cli(*args)
-                self.assertEqual(p.returncode, 0)
-                self.assertIn("Example:", _decode(p.stdout))
+                out_buf = io.StringIO()
+                with contextlib.redirect_stdout(out_buf), self.assertRaises(SystemExit) as ctx:
+                    cli.main(list(args))
+                self.assertEqual(ctx.exception.code, 0)
+                self.assertIn("Example:", out_buf.getvalue())
 
     def test_F_cp1252_console_exits_0(self):
         """Ensure demo succeeds with PYTHONIOENCODING=cp1252."""
@@ -356,6 +364,29 @@ class CliTests(unittest.TestCase):
                     self.assertEqual(len(err.splitlines()), 1, msg=f"expected one line: {err!r}")
                     self.assertIn(expected_sub, err)
                     self.assertNotIn("Traceback", err)
+
+    def test_H_check_equal_old_and_new_exits_2(self):
+        """CLI check refuses equal --old and --new with exit 2, one line, and no traceback."""
+        from blackoutpy import cli
+
+        gallery = str(Path("examples") / "gallery.py")
+        expected = (
+            "old and new are equal: nothing changes, so a lost save cannot be told "
+            "from a completed one; pass two different values"
+        )
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            rc = cli.main([
+                "check", f"{gallery}:s5_save", "load",
+                "--old", '{"a": 1}', "--new", '{"a": 1}',
+            ])
+        err = err_buf.getvalue()
+        self.assertEqual(rc, 2, msg=f"stderr={err!r}")
+        self.assertTrue(err.startswith("blackoutpy: error: "), msg=f"stderr={err!r}")
+        self.assertEqual(len(err.splitlines()), 1, msg=f"expected one line: {err!r}")
+        self.assertIn(expected, err)
+        self.assertNotIn("Traceback", err)
 
 
 if __name__ == "__main__":

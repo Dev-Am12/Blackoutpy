@@ -203,12 +203,12 @@ class DeterminismShimsTests(unittest.TestCase):
                 _ = time.monotonic()
 
         with self.assertRaises(TimeLimitError):
-            run_recorded(loop_on_time, timeout=0.5)
+            run_recorded(loop_on_time, timeout=0.2)
 
         def sleep_deadline(root):
             start = time.time()
-            while time.time() < start + 2.0:
-                time.sleep(0.01)
+            while time.time() < start + 0.15:
+                time.sleep(0.05)
             with open(os.path.join(root, "d", "done"), "wb") as fh:
                 fh.write(b"ok")
 

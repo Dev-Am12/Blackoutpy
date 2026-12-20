@@ -17,8 +17,10 @@ from blackoutpy import classification
 from blackoutpy.errors import (
     BlackoutpyError,
     UnsupportedCallError,
+    is_absolute_path,
     raise_tool_error,
     record_tool_error,
+    reject_outside_root,
 )
 from blackoutpy.model import split_path
 from blackoutpy.rawio import open_virtual
@@ -162,9 +164,8 @@ _ACTIVE = False
 
 def _is_absolute(mod, raw, is_win):
     """Version-independent isabs: ntpath.isabs changed in 3.13 for rooted paths without a drive."""
-    if not is_win:
-        return mod.isabs(raw)
-    return mod.splitdrive(raw)[1][:1] in ("\\", "/")
+    del is_win
+    return is_absolute_path(raw, path_mod=mod)
 
 
 def map_path(path, root=DEFAULT_ROOT, *, path_mod=None, cwd=None):
@@ -208,10 +209,7 @@ def map_path(path, root=DEFAULT_ROOT, *, path_mod=None, cwd=None):
 
 
 def _reject_outside(path, root):
-    raise_tool_error(UnsupportedCallError(
-        f"write access outside the virtual root is not allowed: {path!r} "
-        f"(save under {root!r} instead)"
-    ))
+    reject_outside_root(path, root)
 
 
 def _reject_dir_fd(call_name, arg_name):

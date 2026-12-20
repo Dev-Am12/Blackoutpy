@@ -146,6 +146,7 @@ class DocsCommandsTests(unittest.TestCase):
         """Run every '$ ... # exit N' line in README.md and JUDGES.md (except nested unittest)."""
         seen_unittest = False
         ran_count = 0
+        cmd_cache = {}
         for path in (README_PATH, JUDGES_PATH):
             text = path.read_text(encoding="utf-8")
             for context, info, lines in _parse_blocks(text):
@@ -164,7 +165,10 @@ class DocsCommandsTests(unittest.TestCase):
                         self.assertEqual(expected, 0)
                         continue
                     with self.subTest(doc=path.name, ps=is_ps, cmd=cmd_text):
-                        proc = _run_cmd(argv)
+                        key = tuple(argv)
+                        if key not in cmd_cache:
+                            cmd_cache[key] = _run_cmd(argv)
+                        proc = cmd_cache[key]
                         self.assertEqual(
                             proc.returncode,
                             expected,

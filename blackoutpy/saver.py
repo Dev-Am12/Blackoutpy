@@ -5,6 +5,7 @@ import os
 
 from blackoutpy.enumerate import DEFAULT_MAX_STATES, DEFAULT_SEED
 from blackoutpy.errors import (
+    EQUAL_OLD_NEW_MSG,
     BlackoutpyError,
     UsageError,
     WorkloadError,
@@ -168,6 +169,8 @@ def check_saver(
     """Check atomicity and durability of save/load across power cuts and return a Report."""
     workload_timeout = None if timeout is None else validate_timeout(timeout)
     checks_timeout = None if workload_timeout is None else workload_timeout * 4.0
+    if old == new:
+        raise UsageError(EQUAL_OLD_NEW_MSG)
     resolved_order, order_source, params_text = _detect_order(save, order)
 
     def _run_old(root):

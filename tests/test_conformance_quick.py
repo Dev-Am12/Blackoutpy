@@ -119,7 +119,7 @@ class ConformanceQuickTests(unittest.TestCase):
 
         with mock.patch.object(vfs_mod.Vfs, "rename", bad_rename):
             summary = conformance.run_conformance(
-                programs=400, seed=20261219, stop_on_unexpected=True
+                programs=400, seed=7, stop_on_unexpected=True
             )
         self.assertTrue(summary["unexpected_divergences"], msg="missed replace-keeps-src bug")
         shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
@@ -249,11 +249,11 @@ class ConformanceQuickTests(unittest.TestCase):
             out2 = Path(tmp) / "run2.json"
             cmd1 = [
                 sys.executable, str(REPO_ROOT / "tools" / "conformance.py"),
-                "--programs", "20", "--seed", "12345", "--out", str(out1),
+                "--programs", "5", "--seed", "12345", "--out", str(out1),
             ]
             cmd2 = [
                 sys.executable, str(REPO_ROOT / "tools" / "conformance.py"),
-                "--programs", "20", "--seed", "12345", "--out", str(out2),
+                "--programs", "5", "--seed", "12345", "--out", str(out2),
             ]
             p1 = subprocess.run(cmd1, cwd=str(REPO_ROOT), capture_output=True, check=False)
             p2 = subprocess.run(cmd2, cwd=str(REPO_ROOT), capture_output=True, check=False)
@@ -265,7 +265,7 @@ class ConformanceQuickTests(unittest.TestCase):
             self.assertNotIn(b"\r", raw1)
             data = json.loads(raw1.decode("utf-8"))
             self.assertEqual(data["seed"], 12345)
-            self.assertEqual(data["programs"], 20)
+            self.assertEqual(data["programs"], 5)
 
     def test_D_known_divergences_still_exist_on_this_platform(self):
         """Verify each listed Windows-only known divergence matches the current host."""

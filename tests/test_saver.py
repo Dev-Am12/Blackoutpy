@@ -149,6 +149,27 @@ class SaverTests(unittest.TestCase):
         self.assertIn(refused_name, str(ctx2.exception))
         self.assertTrue(str(ctx2.exception).endswith(SWALLOWED_SUFFIX), msg=str(ctx2.exception))
 
+    def test_equal_old_and_new_refused_with_allowed_twin(self):
+        """Equal old and new raise UsageError with the exact message; different values run."""
+        expected = (
+            "old and new are equal: nothing changes, so a lost save cannot be told "
+            "from a completed one; pass two different values"
+        )
+        for val in ({"k": 1}, [1, 2], "same", 42):
+            with self.subTest(val=val):
+                with self.assertRaises(UsageError) as ctx:
+                    check_saver(gallery.s5_save, gallery.load, val, val)
+                self.assertEqual(str(ctx.exception), expected)
+        # Python equality on JSON values (1 == True).
+        with self.assertRaises(UsageError) as ctx_bool:
+            check_saver(gallery.s5_save, gallery.load, 1, True)
+        self.assertEqual(str(ctx_bool.exception), expected)
+
+        rep = check_saver(gallery.s5_save, gallery.load, {"k": 1}, {"k": 2})
+        self.assertEqual(rep.exit_code, 0)
+        self.assertEqual(rep.verdicts["ATOMICITY"].text, "SAFE")
+        self.assertEqual(rep.verdicts["DURABILITY"].text, "SAFE")
+
 
 if __name__ == "__main__":
     unittest.main()

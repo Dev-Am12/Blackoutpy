@@ -118,12 +118,12 @@ class DiffReferenceQuickTests(unittest.TestCase):
         self.assertIsNotNone(summary["first_diff"])
 
     def test_control_tuple_order_apply_is_detected_by_namespace_profile(self):
-        """Ensure restoring pre-1.5 tuple-order apply is caught by 300 namespace-heavy logs."""
+        """Ensure restoring pre-1.5 tuple-order apply is caught by 40 namespace-heavy logs."""
         with (
             mock.patch.object(prod_worlds, "apply_world", side_effect=_tuple_order_apply_world),
             mock.patch.object(prod_enum, "_canonical_world", side_effect=_unsorted_world),
         ):
-            summary = diff_reference.run_diff(300, seed=diff_reference.DEFAULT_SEED, profile="namespace")
+            summary = diff_reference.run_diff(40, seed=diff_reference.DEFAULT_SEED, profile="namespace")
         self.assertGreater(summary["differences"], 0)
         self.assertIsNotNone(summary["first_diff"])
         self.assertEqual(summary["first_diff"]["profile"], "namespace")

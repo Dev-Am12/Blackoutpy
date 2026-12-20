@@ -4,7 +4,7 @@ import errno
 import os
 import stat
 
-from blackoutpy.errors import UnsupportedCallError, raise_tool_error
+from blackoutpy.errors import UnsupportedCallError, raise_tool_error, reject_outside_root
 from blackoutpy.model import split_path
 
 
@@ -30,10 +30,7 @@ def _os_error(code, path=None):
 
 
 def _reject_outside(path, root):
-    raise_tool_error(UnsupportedCallError(
-        f"write access outside the virtual root is not allowed: {path!r} "
-        f"(save under {root!r} instead)"
-    ))
+    reject_outside_root(path, root)
 
 
 def _reject_arg(call_name, arg_name):

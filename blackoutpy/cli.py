@@ -11,7 +11,7 @@ from pathlib import Path
 import sys
 
 from blackoutpy.enumerate import DEFAULT_SEED
-from blackoutpy.errors import BlackoutpyError, UsageError
+from blackoutpy.errors import EQUAL_OLD_NEW_MSG, BlackoutpyError, UsageError
 from blackoutpy.explore import explore
 from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, validate_timeout
 from blackoutpy.replay import replay
@@ -205,6 +205,8 @@ def _cmd_check(args):
         save_fn, load_fn = _resolve_save_and_load(args.save, args.load)
         old_val = _load_json_value(args.old, args.old_file, "--old", "--old-file")
         new_val = _load_json_value(args.new, args.new_file, "--new", "--new-file")
+        if old_val == new_val:
+            raise UsageError(EQUAL_OLD_NEW_MSG)
         timeout = validate_timeout(args.timeout, flag="--timeout")
         report = check_saver(
             save_fn,

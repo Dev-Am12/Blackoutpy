@@ -2,6 +2,7 @@
 
 import os
 import unittest
+import uuid
 
 from blackoutpy import explore
 from blackoutpy.errors import UnsupportedCallError
@@ -56,8 +57,8 @@ class ExploreTests(unittest.TestCase):
         def many_writes(root):
             path = os.path.join(root, "big")
             with open(path, "r+b", buffering=0) as f:
-                for i in range(16):
-                    f.seek(i)
+                for _ in range(16):
+                    f.seek(0)
                     f.write(b"X")
 
         setup = {"dirs": [], "files": {"big": b"0" * 16}}
@@ -69,6 +70,7 @@ class ExploreTests(unittest.TestCase):
             max_states=64,
         )
         verdict = res.verdicts["CHECK"]
+        self.assertGreater(verdict.total_world_count, 16384)
         self.assertFalse(verdict.exhaustive)
         self.assertIn("NO FAILURE FOUND", verdict.text)
         self.assertNotIn("SAFE", verdict.text)
@@ -85,6 +87,22 @@ class ExploreTests(unittest.TestCase):
 
         with self.assertRaises(UnsupportedCallError):
             explore(work, bad_check)
+
+    def test_seed_forwarded_to_run_recorded(self):
+        """explore() forwards seed to run_recorded(), so uuid4 names vary by seed and repeat."""
+        def work(root):
+            name = uuid.uuid4().hex
+            with open(os.path.join(root, name), "wb") as f:
+                f.write(b"ok")
+
+        def always_ok(_root, _acked):
+            return True
+
+        r7_a = explore(work, always_ok, seed=7)
+        r7_b = explore(work, always_ok, seed=7)
+        r8 = explore(work, always_ok, seed=8)
+        self.assertEqual(r7_a.recorded.oplog, r7_b.recorded.oplog)
+        self.assertNotEqual(r7_a.recorded.oplog, r8.recorded.oplog)
 
 
 if __name__ == "__main__":
