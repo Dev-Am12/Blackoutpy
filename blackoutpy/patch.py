@@ -421,11 +421,31 @@ def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_
     def _os_lseek(fd, pos, whence):
         return fds.lseek(fd, pos, whence) if fds.is_fake(fd) else orig["os.lseek"](fd, pos, whence)
 
+    def _to_sync_fd(fd_or_obj, orig_fn):
+        if isinstance(fd_or_obj, int):
+            return fd_or_obj
+        fileno = getattr(fd_or_obj, "fileno", None)
+        if not callable(fileno):
+            return orig_fn(fd_or_obj)
+        return fileno()
+
     def _os_fsync(fd):
-        return fds.fsync(fd) if fds.is_fake(fd) else orig["os.fsync"](fd)
+        raw_fd = _to_sync_fd(fd, orig["os.fsync"])
+        return fds.fsync(raw_fd) if fds.is_fake(raw_fd) else orig["os.fsync"](raw_fd)
 
     def _os_fdatasync(fd):
-        return fds.fdatasync(fd) if fds.is_fake(fd) else orig["os.fdatasync"](fd)
+        raw_fd = _to_sync_fd(fd, orig["os.fdatasync"])
+        return fds.fdatasync(raw_fd) if fds.is_fake(raw_fd) else orig["os.fdatasync"](raw_fd)
+
+    umask_state = [0o022]
+
+    def _os_umask(mask):
+        if isinstance(mask, bool) or not isinstance(mask, int):
+            raise TypeError(f"'{type(mask).__name__}' object cannot be interpreted as an integer")
+        prev = umask_state[0]
+        umask_state[0] = mask & 0o777
+        accepted["umask"] = accepted.get("umask", 0) + 1
+        return prev
 
     def _os_ftruncate(fd, length):
         return fds.truncate(fd, length) if fds.is_fake(fd) else orig["os.ftruncate"](fd, length)
@@ -557,6 +577,8 @@ def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_
         replacements["posix._fcopyfile"] = _fcopyfile_enotsup
     replacements.update(build_read_replacements(vfs, fds, root, orig, map_path))
     accepted_repl = build_accepted_replacements(vfs, fds, root, map_path, accepted)
+    if _exists_attr("os.umask"):
+        accepted_repl["os.umask"] = _os_umask
     for name, fn in accepted_repl.items():
         if _exists_attr(name):
             replacements[name] = fn

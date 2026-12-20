@@ -606,6 +606,17 @@ Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks wh
   - Excluding `rename`/`replace` onto directories on Windows: rejected because comparing the real Windows error against the documented divergence validates both paths.
 - **Consequences:** Full Windows conformance finishes with zero unexpected divergences, `README.md` renders the committed evidence table deterministically, and CI verifies the nested conformance suite on all matrix cells.
 
+## D-65: G2 fix package (os.fsync file objects, replay candidate cap, empty barriers line, --order help, accepted os.umask)
+
+- **Decision:** (1) F-34: convert objects carrying a callable `fileno()` inside `patch._os_fsync` and `patch._os_fdatasync` before fake/real dispatch, forwarding invalid objects directly to the real `os.fsync`/`os.fdatasync` so the host `TypeError` text is never hard-coded. (2) F-33: in `replay._candidate_worlds`, check `math.prod(len(opt) for opt in options) > MAX_REPLAY_CANDIDATES` (`65536`) before constructing any `World`, raising `UsageError` with the exact message; also run `_candidate_worlds` under `time_limit(checks_timeout)`. (3) F-36: in `barriers._render_lines`, print `  no fsync, fdatasync or directory fsync call was recorded` when no barriers were recorded. (4) F-37: add `metavar="ORDER"` and clarify `--order` help text in `cli.py` while keeping choices unchanged. (5) F-38: move `os.umask` from `_OS_REFUSED` to `_OS_ACCEPTED` in `classification.py` and implement a session-scoped counted no-op in `patch.py` starting at `0o022` (returning the previous mask and never calling the host `os.umask`), restoring the original `os.umask` callable on exit or error while keeping `os.register_at_fork` refused.
+- **Context:** G2 execution review uncovered five usability and robustness defects (false `EBADF` on `os.fsync(f)`, exponential torn-candidate replay blowup, silent empty `--barriers` output, cluttered `--order` help text, and unnecessary refusal of `os.umask`).
+- **Alternatives rejected:**
+  - Hard-coding the `TypeError` message for invalid `os.fsync` arguments: rejected for portability across Python versions.
+  - Reading the real host `os.umask` inside the session: rejected because verdicts must not depend on the user's host umask.
+  - Changing the `bp1.` token format to store tear indices: rejected because existing tokens must remain valid.
+- **Consequences:** All five defects are fixed without altering any verdict, replay token, or `demo` output; `corpus` remains `9 of 9` and `os.umask` calls are counted on `accepted:`.
+
+
 
 
 

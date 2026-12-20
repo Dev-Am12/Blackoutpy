@@ -87,6 +87,9 @@ def _render_lines(entries, pairs, total_barriers, truncated):
     lines = ["barriers:   each fsync, fdatasync and directory fsync call is removed in turn"]
     if truncated:
         lines.append(f"barriers:   tested first {MAX_BARRIERS} of {total_barriers} barriers")
+    if not entries:
+        lines.append("  no fsync, fdatasync or directory fsync call was recorded")
+        return lines
     for entry in entries:
         state_col = f"{entry['state']:<16}"
         site_text = _format_site(entry["kind"], entry["site"])

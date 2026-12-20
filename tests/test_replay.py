@@ -195,6 +195,70 @@ class ReplayTests(unittest.TestCase):
 
         self.assertIs(blackoutpy.replay, replay)
 
+    def test_G_replay_refuses_too_many_torn_candidates_and_control(self):
+        """Token with >65536 torn combinations exits 2 fast without calling is_legal_world."""
+        import base64
+        import importlib
+        import time
+        from unittest import mock
+
+        replay_mod = importlib.import_module("blackoutpy.replay")
+        from blackoutpy.model import load_oplog
+        from blackoutpy.report import oplog_fingerprint
+        from blackoutpy.session import ack, run_recorded
+
+        def save_40(path, value):
+            with open(path, "wb", buffering=0) as fh:
+                for _ in range(39):
+                    fh.write(b"X" * 2048)
+                fh.write(json.dumps(value).encode("utf-8").ljust(2048))
+
+        def load_40(path):
+            with open(path, "rb") as fh:
+                return json.loads(fh.read()[-2048:].decode("utf-8"))
+
+        run = run_recorded(
+            lambda r: (save_40(os.path.join(r, "data", "state.json"), {"a": 2}), ack("new")),
+            dirs=("data",),
+            files={"data/state.json": b"X" * (39 * 2048) + b'{"a": 1}'.ljust(2048)},
+        )
+        log = load_oplog(run.oplog)
+        w_ids = [op.op_id for op in log.micro_ops if op.kind == "W"][:30]
+        payload = {
+            "v": 1,
+            "k": len(log.calls),
+            "log": oplog_fingerprint(run.oplog),
+            "model": "relaxed",
+            "seed": 0,
+            "torn": True,
+            "world": w_ids,
+        }
+        raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        tok = "bp1." + base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+        def _boom(*_args, **_kwargs):
+            raise AssertionError("is_legal_world must not be called above cap")
+
+        t0 = time.monotonic()
+        with mock.patch.object(replay_mod, "is_legal_world", side_effect=_boom):
+            with self.assertRaises(UsageError) as ctx:
+                replay(tok, save_40, load_40, {"a": 1}, {"a": 2})
+        elapsed = time.monotonic() - t0
+        self.assertLess(elapsed, 5.0)
+        self.assertEqual(
+            str(ctx.exception),
+            "replay token has too many torn-write combinations to replay (more than 65536); "
+            "run check again for a fresh token",
+        )
+
+        # Control: raising MAX_REPLAY_CANDIDATES above 4**30 proves the guard stops is_legal_world.
+        with (
+            mock.patch.object(replay_mod, "MAX_REPLAY_CANDIDATES", 10 ** 20),
+            mock.patch.object(replay_mod, "is_legal_world", side_effect=_boom),
+        ):
+            with self.assertRaises(AssertionError):
+                replay(tok, save_40, load_40, {"a": 1}, {"a": 2})
+
 
 if __name__ == "__main__":
     unittest.main()

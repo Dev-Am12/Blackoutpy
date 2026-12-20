@@ -124,6 +124,33 @@ class BarrierReportTests(unittest.TestCase):
         rep_s1 = check_saver(gallery.s1_save, gallery.load, {"k": 1}, {"k": 2}, barriers=True)
         self.assertIn("barriers:   not ranked because ATOMICITY and DURABILITY are already UNSAFE", rep_s1.text)
 
+        # Zero barriers with passing baseline prints the exact empty-barriers line.
+        def _save_no_sync_safe(path, value):
+            with open(path, "wb") as fh:
+                fh.write(json.dumps(value).encode("utf-8"))
+
+        rep_none = check_saver(
+            _save_no_sync_safe, _load_json, {"k": 1}, {"k": 2}, barriers=True
+        )
+        # Note: _save_no_sync_safe is UNSAFE; build a RecordedRun directly with no sync calls.
+        no_sync_run = run_recorded(
+            lambda root: open(os.path.join(root, "f"), "wb").write(b"1"),
+        )
+        b_info = barrier_report(
+            no_sync_run,
+            {"CHECK": lambda _r, _a: True},
+            model="strict",
+            torn=False,
+        )
+        self.assertEqual(
+            b_info["lines"],
+            [
+                "barriers:   each fsync, fdatasync and directory fsync call is removed in turn",
+                "  no fsync, fdatasync or directory fsync call was recorded",
+            ],
+        )
+        del rep_none
+
     def test_B_crosscheck_manual_removal_matches_report(self):
         """Manual removal of each barrier in S5, S4, and double-fsync matches barrier_report."""
         for save_fn, load_fn in (

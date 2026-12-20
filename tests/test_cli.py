@@ -259,7 +259,11 @@ class CliTests(unittest.TestCase):
                 with contextlib.redirect_stdout(out_buf), self.assertRaises(SystemExit) as ctx:
                     cli.main(list(args))
                 self.assertEqual(ctx.exception.code, 0)
-                self.assertIn("Example:", out_buf.getvalue())
+                text = out_buf.getvalue()
+                self.assertIn("Example:", text)
+                if args == ("check", "--help"):
+                    self.assertIn("--order ORDER", text)
+                    self.assertIn("path,value or value,path", text)
 
     def test_F_cp1252_console_exits_0(self):
         """Ensure demo succeeds with PYTHONIOENCODING=cp1252."""

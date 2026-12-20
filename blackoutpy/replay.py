@@ -4,6 +4,7 @@ import base64
 import binascii
 from itertools import product
 import json
+import math
 import os
 import platform
 
@@ -26,6 +27,7 @@ from blackoutpy.shrink import is_legal_world
 from blackoutpy.worlds import World, acked_tokens, build_units, observe
 
 
+MAX_REPLAY_CANDIDATES = 65536
 _REQUIRED_KEYS = frozenset(("v", "k", "log", "model", "seed", "torn", "world"))
 _OPTIONAL_KEYS = frozenset(("ff",))
 _HEX_CHARS = frozenset("0123456789abcdef")
@@ -112,6 +114,13 @@ def _candidate_worlds(log, k, model, torn, world_ids):
             choices.extend(((unit.ops[0], j),) for j in unit.tear_points)
         options.append(tuple(choices))
 
+    combo_count = math.prod(len(opt) for opt in options)
+    if combo_count > MAX_REPLAY_CANDIDATES:
+        raise UsageError(
+            f"replay token has too many torn-write combinations to replay "
+            f"(more than {MAX_REPLAY_CANDIDATES}); run check again for a fresh token"
+        )
+
     worlds = []
     for combo in product(*options):
         selected = sorted((pair for part in combo for pair in part), key=lambda p: p[0].op_id)
@@ -141,7 +150,9 @@ def replay_recorded(token, recorded, properties, *, funcs=(), timeout=DEFAULT_WO
     model = data["model"]
     torn = data["torn"]
     seed = data["seed"]
-    candidates = _candidate_worlds(log, k, model, torn, data["world"])
+    checks_timeout = None if timeout is None else validate_timeout(timeout) * 4.0
+    with time_limit(checks_timeout):
+        candidates = _candidate_worlds(log, k, model, torn, data["world"])
     if not candidates:
         raise UsageError(
             "replay token is damaged: encoded world is not a legal state for this model"
@@ -149,7 +160,6 @@ def replay_recorded(token, recorded, properties, *, funcs=(), timeout=DEFAULT_WO
 
     observes = build_full_observes(log)
     acked = acked_tokens(log, k)
-    checks_timeout = None if timeout is None else validate_timeout(timeout) * 4.0
     cache = {}
     messages = {}
 

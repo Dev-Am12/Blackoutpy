@@ -20,6 +20,7 @@ CONF_END_MARKER = "<!-- END conformance-table -->"
 _DESCRIPTIONS = {
     "accepted_chmod_utime.py": "chmod and utime run as counted no-ops",
     "accepted_plain_twin.py": "plain safe save twin without chmod/utime",
+    "accepted_umask.py": "os.umask runs as counted session no-op",
     "ack_after_last_op.py": "ack after final directory fsync",
     "ack_twice_same_token.py": "ack called twice with same token",
     "alias_import_save.py": "from os import fsync, replace",
@@ -59,6 +60,7 @@ _DESCRIPTIONS = {
     "replay_bad_prefix.py": "bad replay prefix",
     "replay_bad_version.py": "bad replay version",
     "replay_missing_key.py": "replay rejects token missing required keys",
+    "replay_too_large.py": "replay caps torn-write combinations",
     "slow_load.py": "load sleeping past checks timeout",
     "ten_thousand_one_byte_writes.py": "ten thousand 1-byte buffered writes",
     "text_mode_newline_twin.py": "text-mode write with newline twin",

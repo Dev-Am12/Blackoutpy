@@ -19,7 +19,7 @@ _OS_MODELLED = (
 # Honest ENOSYS/ENOTSUP stubs so stdlib fast-copy/xattr fallbacks run through open().
 _OS_ERRNO_STUBS = ("chflags", "copy_file_range", "lchflags", "listxattr", "sendfile")
 
-_OS_ACCEPTED = ("chmod", "fchmod", "utime")
+_OS_ACCEPTED = ("chmod", "fchmod", "umask", "utime")
 
 _OS_PURE = (
     "DirEntry", "GenericAlias", "Mapping", "MutableMapping", "PathLike",
@@ -108,7 +108,6 @@ _OS_REFUSED = {
     "tcgetpgrp": "terminal control is not modelled",
     "tcsetpgrp": "terminal control is not modelled",
     "ttyname": "terminal control is not modelled",
-    "umask": "permissions are not modelled",
     "uname": "host kernel queries are not modelled",
     "unlockpt": "pseudo-terminals are not modelled",
     "unsetenv": "mutating process environment is not modelled",

@@ -184,6 +184,38 @@ class ClassificationTests(unittest.TestCase):
             self.assertEqual(run_fl.accepted.get("flock"), 1)
             self.assertEqual(run_fl.accepted.get("lockf"), 1)
 
+        # F-38: os.umask is accepted (starts at 0o022, returns previous, restores after run/error).
+        self.assertEqual(classification.classify("os", "umask")[0], classification.CLASS_ACCEPTED)
+        self.assertEqual(classification.classify("os", "register_at_fork")[0], classification.CLASS_REFUSED)
+        real_umask = os.umask(0o022)
+        os.umask(real_umask)
+        orig_umask_fn = os.umask
+
+        def save_with_umask(path, value):
+            m1 = os.umask(0o077)
+            m2 = os.umask(0o027)
+            if (m1, m2) != (0o022, 0o077):
+                raise AssertionError(f"unexpected umask sequence: {(m1, m2)!r}")
+            save_plain(path, value)
+
+        rep_umask = check_saver(save_with_umask, load_json, {"k": 1}, {"k": 2})
+        self.assertIn("accepted:   umask x2 (run, not modelled)", rep_umask.text)
+        self.assertIs(os.umask, orig_umask_fn)
+        after_umask = os.umask(0o022)
+        os.umask(after_umask)
+        self.assertEqual(after_umask, real_umask)
+
+        # Error inside session still restores os.umask identically.
+        vfs_err = Vfs(dirs=("d",), files={"d/f": b"x"})
+        with self.assertRaises(RuntimeError):
+            with activate(vfs_err, root=VIRTUAL_ROOT):
+                self.assertEqual(os.umask(0o077), 0o022)
+                raise RuntimeError("boom")
+        self.assertIs(os.umask, orig_umask_fn)
+        after_err_umask = os.umask(0o022)
+        os.umask(after_err_umask)
+        self.assertEqual(after_err_umask, real_umask)
+
     def test_F_every_refused_callable_has_marker_before_call(self):
         """Every REFUSED callable on this interpreter carries __blackoutpy_refused__ and raises."""
         mods = _load_modules()

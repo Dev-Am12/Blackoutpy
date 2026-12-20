@@ -402,8 +402,9 @@ def _build_parser():
     p_check.add_argument(
         "--order",
         choices=("path,value", "value,path"),
+        metavar="ORDER",
         default=None,
-        help="Override detected save() parameter order.",
+        help="Parameter order: path,value or value,path.",
     )
     p_check.add_argument(
         "--model",

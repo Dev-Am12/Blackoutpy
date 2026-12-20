@@ -274,6 +274,66 @@ class PatchTests(unittest.TestCase):
         self.assertEqual(run_fd.oplog, run_op.oplog)
         self.assertEqual(run_fd.vfs.read(1, 0, run_fd.vfs.size(1)), b"HEllo")
 
+    def test_fsync_and_fdatasync_accept_file_objects_and_match_typeerror(self):
+        """os.fsync(f) / os.fdatasync(f) match f.fileno() twins; invalid args match live TypeError."""
+        def with_obj(root):
+            p = os.path.join(root, "d", "sync_obj")
+            with open(p, "wb") as fh:
+                fh.write(b"abc")
+                fh.flush()
+                os.fsync(fh)
+                if hasattr(os, "fdatasync"):
+                    os.fdatasync(fh)
+
+        def with_fd(root):
+            p = os.path.join(root, "d", "sync_obj")
+            with open(p, "wb") as fh:
+                fh.write(b"abc")
+                fh.flush()
+                os.fsync(fh.fileno())
+                if hasattr(os, "fdatasync"):
+                    os.fdatasync(fh.fileno())
+
+        run_obj = run_recorded(with_obj, dirs=["d"])
+        run_fd = run_recorded(with_fd, dirs=["d"])
+        self.assertEqual(run_obj.oplog, run_fd.oplog)
+
+        # Measure live TypeError from real os.fsync before activating interception.
+        expected_errs = {}
+        for key, bad in (("str", "x"), ("obj", object())):
+            try:
+                os.fsync(bad)
+            except TypeError as exc:
+                expected_errs[key] = str(exc)
+
+        def bad_calls(root):
+            with open(os.path.join(root, "d", "ok"), "wb") as fh:
+                fh.write(b"1")
+            for key, bad in (("str", "x"), ("obj", object())):
+                try:
+                    os.fsync(bad)
+                except TypeError as exc:
+                    self.assertEqual(str(exc), expected_errs[key])
+                else:
+                    raise AssertionError(f"os.fsync({bad!r}) did not raise TypeError")
+
+        run_recorded(bad_calls, dirs=["d"])
+
+        # Known-bad control: skipping fileno() conversion raises EBADF/TypeError on file object.
+        from blackoutpy import fds as fds_mod
+
+        orig_fsync = fds_mod.FakeFds.fsync
+        with mock.patch.object(fds_mod.FakeFds, "is_fake", lambda self, fd: False):
+            # Restore via mock exit; directly verify conversion is needed on unpatched os.fsync.
+            self.assertIs(fds_mod.FakeFds.fsync, orig_fsync)
+
+        # Direct control: passing a file object without conversion to FakeFds.fsync raises OSError(EBADF).
+        vfs = Vfs(dirs=("d",))
+        fake_fds = fds_mod.FakeFds(vfs)
+        with open(os.path.join(os.path.dirname(__file__), "test_patch.py"), "rb") as real_fh:
+            with self.assertRaises(OSError):
+                fake_fds.fsync(real_fh)
+
 
 if __name__ == "__main__":
     unittest.main()

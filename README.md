@@ -195,6 +195,7 @@ Generated from `hostile/` by `python tools/gen_readme_tables.py --write` (`--che
 | --- | --- | --- | --- |
 | `accepted_chmod_utime.py` | chmod and utime run as counted no-ops | 0 | `accepted:` |
 | `accepted_plain_twin.py` | plain safe save twin without chmod/utime | 0 | `ATOMICITY   SAFE` |
+| `accepted_umask.py` | os.umask runs as counted session no-op | 0 | `accepted:` |
 | `ack_after_last_op.py` | ack after final directory fsync | 0 | `ATOMICITY   SAFE` |
 | `ack_twice_same_token.py` | ack called twice with same token | 0 | `ATOMICITY   SAFE` |
 | `alias_import_save.py` | from os import fsync, replace | 0 | `ATOMICITY   SAFE` |
@@ -234,6 +235,7 @@ Generated from `hostile/` by `python tools/gen_readme_tables.py --write` (`--che
 | `replay_bad_prefix.py` | bad replay prefix | 2 | `not a replay token: expected text that starts with bp1.` |
 | `replay_bad_version.py` | bad replay version | 2 | `replay token has version 2; this Blackoutpy reads version 1` |
 | `replay_missing_key.py` | replay rejects token missing required keys | 2 | `replay token is damaged:` |
+| `replay_too_large.py` | replay caps torn-write combinations | 2 | `too many torn-write combinations` |
 | `slow_load.py` | load sleeping past checks timeout | 2 | `ran longer than` |
 | `ten_thousand_one_byte_writes.py` | ten thousand 1-byte buffered writes | 0 | `ATOMICITY   SAFE` |
 | `text_mode_newline_twin.py` | text-mode write with newline twin | 0 | `ATOMICITY   SAFE` |
