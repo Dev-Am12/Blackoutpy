@@ -481,3 +481,10 @@ Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks wh
   - Turning `--torn` on by default: rejected because it multiplies worlds on larger payloads and makes sampled non-proof verdicts more likely on ordinary savers.
   - Mixing `S6` to `S8` into `GALLERY`: rejected because `GALLERY` holds `(title, save(path, value))` tuples while log savers take `(root)` with custom setups and checks.
 - **Consequences:** `demo` stays byte-identical, `corpus` verifies all twelve golden verdict columns across `S1` to `S8` (and kills the torn-off mutant on `S6`), and multi-sector reports with torn off clearly tell users to rerun with `--torn`.
+
+## D-52: Answer ENOTSUP from posix._fcopyfile so macOS shutil.copyfile falls back to read and write
+
+- **Decision:** While a session is active, `posix._fcopyfile` (present on macOS only) raises `OSError(ENOTSUP)`. CPython's `shutil._fastcopy_fcopyfile` treats EINVAL and ENOTSUP as "give up on the fast path" and copies with ordinary buffered reads and writes, which the simulator models.
+- **Context:** CI on macOS 3.11 and 3.14 failed `shutil.copy`, `copy2` and `copyfile` with `EBADF`: the real `_fcopyfile` was called on a virtual descriptor. Same family as D-47 (`os.sendfile`, `os.copy_file_range`).
+- **Alternatives rejected:** refusing `shutil.copyfile` by name on macOS (the verdict would depend on the judge's system); wrapping `shutil.copyfile` itself (hides which fast path failed).
+- **Consequences:** `shutil.copy`, `copy2`, `copyfile` and same-directory `move` behave the same on Linux, macOS and Windows. The test simulates the macOS function on other POSIX systems and uses the real one on macOS.

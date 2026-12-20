@@ -2,6 +2,7 @@
 
 import asyncio
 import errno
+import importlib
 import json
 import mmap
 import os
@@ -280,6 +281,31 @@ class ShutilAndModulesTests(unittest.TestCase):
                 asyncio.run,
             ):
                 self.assertTrue(getattr(obj, "__blackoutpy_refused__", False), msg=repr(obj))
+
+
+    def test_E_macos_fcopyfile_fast_path_falls_back_to_read_and_write(self):
+        """shutil.copyfile on macOS calls posix._fcopyfile; it must fall back, not fail with EBADF."""
+        if os.name != "posix":
+            self.skipTest("POSIX-only: shutil uses posix._fcopyfile on macOS")
+        posix = importlib.import_module("posix")
+        if not hasattr(posix, "_fcopyfile"):
+            # Simulate macOS: the real call fails with EBADF on a descriptor the kernel does not know.
+            def _real_like(infd, outfd, flags):
+                raise OSError(errno.EBADF, os.strerror(errno.EBADF))
+
+            posix._fcopyfile = _real_like
+            self.addCleanup(delattr, posix, "_fcopyfile")
+            if not hasattr(posix, "_COPYFILE_DATA"):
+                posix._COPYFILE_DATA = 2
+                self.addCleanup(delattr, posix, "_COPYFILE_DATA")
+            old_flag = getattr(shutil, "_HAS_FCOPYFILE", False)
+            shutil._HAS_FCOPYFILE = True
+            self.addCleanup(setattr, shutil, "_HAS_FCOPYFILE", old_flag)
+        old = {"theme": "dark", "volume": 3}
+        new = {"theme": "light", "volume": 7}
+        rep = check_saver(_save_backup_copyfile, _load_json, old, new)
+        self.assertEqual(rep.verdicts["ATOMICITY"].text, "UNSAFE")
+        self.assertEqual(rep.verdicts["DURABILITY"].text, "UNSAFE")
 
 
 if __name__ == "__main__":

@@ -237,6 +237,10 @@ def _enosys(*_args, **_kwargs):
     raise OSError(errno.ENOSYS, os.strerror(errno.ENOSYS))
 
 
+def _fcopyfile_enotsup(*_args, **_kwargs):
+    raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
+
+
 def _listxattr_enotsup(path=None, *, follow_symlinks=True):
     del follow_symlinks
     filename = None
@@ -524,6 +528,9 @@ def _build_replacements(vfs, fds, root, orig, accepted):
             replacements[name] = _enosys
     if _exists_attr("os.listxattr"):
         replacements["os.listxattr"] = _listxattr_enotsup
+    if _exists_attr("posix._fcopyfile"):
+        # macOS shutil.copyfile calls posix._fcopyfile on descriptors; ENOTSUP makes it fall back to read and write.
+        replacements["posix._fcopyfile"] = _fcopyfile_enotsup
     replacements.update(build_read_replacements(vfs, fds, root, orig, map_path))
     accepted_repl = build_accepted_replacements(vfs, fds, root, map_path, accepted)
     for name, fn in accepted_repl.items():
