@@ -40,6 +40,7 @@ class Report:
     verdicts: dict
     oplog: dict
     failing_details: dict
+    barriers: list | None = None
 
     def __str__(self):
         return self.text
@@ -294,6 +295,7 @@ def build_saver_report(
     result,
     *,
     fsync_info=None,
+    barrier_info=None,
 ):
     """Render a deterministic ASCII report for check_saver()."""
     models_text = "strict, relaxed" if result.model == "both" else result.model
@@ -339,6 +341,8 @@ def build_saver_report(
         f"ATOMICITY   {result.verdicts['ATOMICITY'].text}",
         f"DURABILITY  {result.verdicts['DURABILITY'].text}",
     ])
+    if barrier_info is not None:
+        lines.extend(barrier_info["lines"])
 
     failing_details = {}
     if fsync_info is not None and fsync_info["mode"] == "each":
@@ -372,4 +376,5 @@ def build_saver_report(
         verdicts=dict(result.verdicts),
         oplog=result.recorded.oplog,
         failing_details=failing_details,
+        barriers=None if barrier_info is None else list(barrier_info["entries"]),
     )

@@ -38,6 +38,7 @@ class RecordedRun:
     accepted: dict[str, int] = field(default_factory=dict)
     fsync_escaped: bool = False
     fsync_calls: tuple[tuple[int, str], ...] = ()
+    sites: tuple = ()
 
 
 def ack(token):
@@ -210,4 +211,5 @@ def run_recorded(
         accepted=dict(accepted1),
         fsync_escaped=escaped1,
         fsync_calls=fcalls1,
+        sites=vfs1.sites(),
     )

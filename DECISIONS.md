@@ -568,4 +568,15 @@ Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks wh
   - Silently succeeding when `--fsync-fail N` exceeds `M` or when `M == 0` under `"each"`: rejected because silent no-ops hide misconfigured fault tests.
 - **Consequences:** `S9` reproduces the golden operation log and all six `UNSAFE` columns with real code, `corpus` verifies `9 of 9` golden savers, `S5` with escaping `EIO` stays `SAFE` with the escaped note, `"each"` handles multi-fsync savers cleanly, and existing tokens and `demo` remain unchanged.
 
+## D-61: Side-list barrier call sites and barrier-necessity ranking without re-running save
+
+- **Decision:** Capture `(basename, lineno, funcname)` for `fsync`, `fdatasync`, and `fsyncdir` calls in `Vfs._sites` (exposed via `Vfs.sites()` and stored as `RecordedRun.sites`, excluded from `oplog()`, fingerprints, tokens, and two-run determinism checks). Identify skipped frames by walking `sys._getframe()` past `blackoutpy/`, `<frozen ...>`, and stdlib prefixes derived live from `sysconfig.get_paths()` (`stdlib`, `platstdlib`) and `sys.prefix`, using `path_mod`-aware separator normalization. Add `blackoutpy/barriers.py` (`barrier_report`) to drop each recorded non-failed barrier in turn (capped at the first forty barriers, with a note when truncated), then test up to ten pairs of `REDUNDANT ALONE` calls in index order for `NEEDED TOGETHER`, skipping ranking when baseline `ATOMICITY` and `DURABILITY` are both `UNSAFE`. Pass `baseline_result` from `check_saver()` so the baseline is not explored twice. Expose `barriers=False` on `check_saver()` (`Report.barriers`) and `--barriers` on `check`, refusing `--barriers` combined with `--fsync-fail`.
+- **Context:** Authors need to know which `fsync` and `fsyncdir` calls actually preserve safety versus which ones are redundant, without altering canonical operation logs or replay tokens.
+- **Alternatives rejected:**
+  - Embedding call sites inside the operation log JSON: rejected because it would change operation-log fingerprints, replay tokens, and golden logs.
+  - Re-running `save()` for each barrier removal: rejected because removing entries from the recorded log is exact, deterministic, and avoids re-executing user code.
+  - Hard-coding stdlib directory paths: rejected for portability across virtual environments, operating systems, and Python versions.
+- **Consequences:** `demo`, reports without `--barriers`, canonical logs, and replay tokens stay byte-identical; `--barriers` cleanly reports `LOAD-BEARING`, `REDUNDANT ALONE`, and `NEEDED TOGETHER` sites using user-facing basenames and line numbers.
+
+
 

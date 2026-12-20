@@ -54,8 +54,8 @@ Replay any printed `bp1.` token against the same saver and inputs (exit `1` when
 python -m blackoutpy replay <token> examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}'
 ```
 
-Add `--model strict|relaxed`, `--torn`, `--fsync-fail N|each`, `--order value,path`, `--seed N`, `--timeout SECONDS`,
-or `--out FILE`.
+Add `--model strict|relaxed`, `--torn`, `--fsync-fail N|each`, `--barriers`, `--order value,path`, `--seed N`,
+`--timeout SECONDS`, or `--out FILE`.
 
 Exit codes:
 
@@ -87,6 +87,17 @@ into file sync calls and record the failed sync in the model (modeling the faile
 `save()` lets `EIO` escape, the run ends without `ack` and the log up to that point is explored (skipping the post-save
 sanity load). With `each`, Blackoutpy runs the failure-free case and each file sync call in turn and reports the worst
 verdict per property. Directory `fsync` calls (`fsyncdir`) and errors other than `EIO` are not injected.
+
+## Barrier necessity
+
+Pass `--barriers` on `check` (cannot be combined with `--fsync-fail`) to drop each recorded `fsync`, `fdatasync`, and
+directory `fsync` call in turn without re-running `save()`, plus up to 10 pairs of redundant calls, and report which
+barriers are `LOAD-BEARING`, `REDUNDANT ALONE`, or `NEEDED TOGETHER`:
+
+```text
+$ python -m blackoutpy check examples/gallery.py:s5_save load --old '{"a": 1}' --new '{"a": 2}' --barriers  # exit 0
+$ python -m blackoutpy check examples/redundant_fsync.py:save load --old '{"a": 1}' --new '{"a": 2}' --barriers  # exit 0
+```
 
 Verdicts:
 

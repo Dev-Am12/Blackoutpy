@@ -2,7 +2,10 @@
 
 import copy
 import errno
+import ntpath
 import os
+import sys
+import sysconfig
 
 from blackoutpy.errors import UnsupportedCallError, raise_tool_error
 from blackoutpy.model import OpLogError, is_nonneg_int, split_path, validate_path
@@ -11,6 +14,56 @@ from blackoutpy.model import OpLogError, is_nonneg_int, split_path, validate_pat
 MAX_FILE_SIZE = 64 * 1024 * 1024
 MAX_TOTAL_WRITTEN = 16 * 1024 * 1024
 MAX_RECORDED_CALLS = 100_000
+
+_PKG_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _stdlib_dirs():
+    paths = sysconfig.get_paths()
+    found = []
+    for candidate in (paths.get("stdlib"), paths.get("platstdlib"), sys.prefix):
+        if candidate and candidate not in found:
+            found.append(candidate)
+    return tuple(found)
+
+
+_STDLIB_DIRS = _stdlib_dirs()
+
+
+def _normalize_dir_prefix(raw, mod, is_win):
+    text = raw.replace("/", "\\") if is_win else raw.replace("\\", "/")
+    norm = mod.normpath(text)
+    return norm.lower() if is_win else norm
+
+
+def _is_skipped_frame(filename, *, path_mod=None, pkg_dir=None, stdlib_dirs=None):
+    """Return True if filename belongs to blackoutpy, the stdlib, or frozen import frames."""
+    if not filename or filename.startswith("<frozen "):
+        return True
+    mod = os.path if path_mod is None else path_mod
+    is_win = mod is ntpath or getattr(mod, "sep", "/") == "\\"
+    sep = "\\" if is_win else "/"
+    norm_file = _normalize_dir_prefix(filename, mod, is_win)
+    roots = (_PKG_DIR if pkg_dir is None else pkg_dir,) + (
+        _STDLIB_DIRS if stdlib_dirs is None else tuple(stdlib_dirs)
+    )
+    for root in roots:
+        norm_root = _normalize_dir_prefix(root, mod, is_win)
+        prefix = norm_root if norm_root.endswith(sep) else norm_root + sep
+        if norm_file == norm_root or norm_file.startswith(prefix):
+            return True
+    return False
+
+
+def _capture_call_site():
+    """Return (basename, lineno, funcname) of the first frame outside blackoutpy and stdlib."""
+    frame = sys._getframe(1)
+    while frame is not None:
+        filename = frame.f_code.co_filename
+        if not _is_skipped_frame(filename):
+            return (os.path.basename(filename), frame.f_lineno, frame.f_code.co_name)
+        frame = frame.f_back
+    return ("<unknown>", 0, "<unknown>")
 
 
 class VfsUnsupportedError(UnsupportedCallError):
@@ -86,6 +139,7 @@ class Vfs:
         self._next_inode = len(setup_files) + 1
         self._total_written = 0
         self._calls = []
+        self._sites = {}
         self._read_trap = None
 
     def set_read_trap(self, trap):
@@ -278,7 +332,9 @@ class Vfs:
         call = {"call": kind, "inode": inode}
         if fail:
             call["fail"] = True
+        idx = len(self._calls)
         self._append_call(call)
+        self._sites[idx] = _capture_call_site()
 
     def fsync(self, inode, fail=False):
         """Record an fsync barrier on inode (never raises for fail=True)."""
@@ -292,7 +348,9 @@ class Vfs:
         """Record a directory barrier on path (root is '')."""
         validate_path(path, allow_root=True, label="path")
         self._require_dir(path)
+        idx = len(self._calls)
         self._append_call({"call": "fsyncdir", "path": path})
+        self._sites[idx] = _capture_call_site()
 
     def ack(self, token):
         """Record an acknowledgement marker with a non-empty string token (M3.20)."""
@@ -337,3 +395,7 @@ class Vfs:
             },
             "calls": [copy.deepcopy(call) for call in self._calls],
         }
+
+    def sites(self):
+        """Return a tuple aligned with oplog()['calls'] holding barrier call sites or None."""
+        return tuple(self._sites.get(i) for i in range(len(self._calls)))

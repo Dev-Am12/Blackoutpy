@@ -12,6 +12,7 @@ from blackoutpy.errors import (
     get_recorded_errors,
     raise_if_swallowed,
 )
+from blackoutpy.barriers import barrier_report
 from blackoutpy.explore import explore_properties
 from blackoutpy.faults import parse_fsync_fail
 from blackoutpy.limits import DEFAULT_CHECKS_TIMEOUT, DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
@@ -283,11 +284,14 @@ def check_saver(
     max_states=DEFAULT_MAX_STATES,
     timeout=DEFAULT_WORKLOAD_TIMEOUT,
     fsync_fail=None,
+    barriers=False,
 ):
     """Check atomicity and durability of save/load across power cuts and return a Report."""
     workload_timeout = None if timeout is None else validate_timeout(timeout)
     checks_timeout = None if workload_timeout is None else workload_timeout * 4.0
     resolved_ff = parse_fsync_fail(fsync_fail)
+    if barriers and resolved_ff is not None:
+        raise UsageError("--barriers cannot be combined with --fsync-fail")
     if old == new:
         raise UsageError(EQUAL_OLD_NEW_MSG)
     resolved_order, order_source, params_text = _detect_order(save, order)
@@ -392,6 +396,20 @@ def check_saver(
         timeout=checks_timeout,
         observes=initial_observes,
     )
+    barrier_info = None
+    if barriers:
+        barrier_info = barrier_report(
+            main_run,
+            properties,
+            model=model,
+            torn=torn,
+            seed=seed,
+            max_states=max_states,
+            funcs=(save, load),
+            timeout=checks_timeout,
+            observes=initial_observes,
+            baseline_result=result,
+        )
     return build_saver_report(
         save_name,
         params_text,
@@ -401,4 +419,5 @@ def check_saver(
         old,
         result,
         fsync_info=fsync_info,
+        barrier_info=barrier_info,
     )

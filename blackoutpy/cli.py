@@ -210,6 +210,8 @@ def _cmd_check(args):
             raise UsageError(EQUAL_OLD_NEW_MSG)
         timeout = validate_timeout(args.timeout, flag="--timeout")
         fsync_fail = parse_fsync_fail(args.fsync_fail)
+        if args.barriers and fsync_fail is not None:
+            raise UsageError("--barriers cannot be combined with --fsync-fail")
         report = check_saver(
             save_fn,
             load_fn,
@@ -221,6 +223,7 @@ def _cmd_check(args):
             seed=args.seed,
             timeout=timeout,
             fsync_fail=fsync_fail,
+            barriers=args.barriers,
         )
     finally:
         for k in list(sys.modules):
@@ -413,6 +416,11 @@ def _build_parser():
         default=None,
         metavar="N|each",
         help="Inject EIO into file fsync call N (1-based) or each file fsync call in turn.",
+    )
+    p_check.add_argument(
+        "--barriers",
+        action="store_true",
+        help="Rank recorded fsync, fdatasync, and directory fsync calls by removing each in turn.",
     )
     p_check.add_argument("--seed", type=int, default=DEFAULT_SEED, help="RNG seed for sampling.")
     p_check.add_argument(
