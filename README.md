@@ -286,7 +286,7 @@ agent session, is compared with the production one on thousands of random logs.
 <!-- BEGIN conformance-table -->
 | platform | programs | outcomes compared | known divergences | unexpected |
 | --- | --- | --- | --- | --- |
-| `nt` | 5000 | 98326 | 201 | 0 |
+| `nt` | 5000 | 98271 | 188 | 0 |
 | `posix` | 5000 | 100030 | 0 | 0 |
 <!-- END conformance-table -->
 
