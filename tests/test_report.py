@@ -192,6 +192,62 @@ class ReportTests(unittest.TestCase):
         rep_torn = check_saver(save_raw, load_raw, big_old, big_new, torn=True)
         self.assertNotIn("note:", rep_torn.text)
 
+    def test_all_cause_templates_including_torn_and_fallback(self):
+        """Cover all five cause templates: S1 (C), S3 (A), S4 (B), S6 torn, and fallback (D)."""
+        from blackoutpy import explore
+        from blackoutpy.explore import explore_properties
+        from blackoutpy.report import CAUSE_A, CAUSE_B, CAUSE_C, CAUSE_D, build_saver_report
+        from blackoutpy.session import RecordedRun
+        from blackoutpy.vfs import Vfs
+
+        # S1 -> CAUSE_C, S3 -> CAUSE_A, S4 -> CAUSE_B
+        s1 = check_saver(gallery.s1_save, gallery.load, {"k": 1}, {"k": 2})
+        self.assertEqual(s1.failing_details["ATOMICITY"]["cause"], CAUSE_C)
+        s3 = check_saver(gallery.s3_save, gallery.load, {"k": 1}, {"k": 2})
+        self.assertEqual(s3.failing_details["ATOMICITY"]["cause"], CAUSE_A)
+        s4 = check_saver(gallery.s4_save, gallery.load, {"k": 1}, {"k": 2})
+        self.assertEqual(s4.failing_details["DURABILITY"]["cause"], CAUSE_B)
+
+        # S6 with torn=True -> torn write cause sentence
+        s6 = gallery.LOG_GALLERY["S6"]
+        exp_s6 = explore(s6["save"], s6["checks"], setup=s6["setup"], model="both", torn=True)
+        rep_s6 = build_saver_report("s6_save", "root", "path,value", "default", "read_log6", b"", exp_s6)
+        self.assertIn("a write was torn: only the first ", rep_s6.text)
+        self.assertIn(
+            "reached the disk. Fix: protect each record with a checksum that covers "
+            "its length and payload, and fsync before reporting success.",
+            rep_s6.text,
+        )
+
+        # Hand-made log -> generic fallback CAUSE_D (no rename-without-data, no size-without-write, no torn)
+        raw = {
+            "setup": {"dirs": ["d"], "files": {"d/a": {"hex": "41"}, "d/b": {"hex": "41"}}},
+            "calls": [
+                {"call": "unlink", "path": "d/a"},
+                {"call": "unlink", "path": "d/b"},
+            ],
+        }
+        rec = RecordedRun(
+            oplog=raw,
+            root="/__blackoutpy__/root",
+            vfs=Vfs(dirs=("d",), files={"d/a": b"A", "d/b": b"A"}),
+            calls=list(raw["calls"]),
+        )
+
+        def _both_or_neither(root, _a):
+            a_exists = os.path.exists(os.path.join(root, "d", "a"))
+            b_exists = os.path.exists(os.path.join(root, "d", "b"))
+            return a_exists == b_exists
+
+        exp_d = explore_properties(
+            rec,
+            {"ATOMICITY": _both_or_neither, "DURABILITY": lambda _r, _a: True},
+            model="relaxed",
+            torn=False,
+        )
+        rep_d = build_saver_report("unlink_both", "root", "path,value", "default", "load", b"A", exp_d)
+        self.assertEqual(rep_d.failing_details["ATOMICITY"]["cause"], CAUSE_D)
+
 
 if __name__ == "__main__":
     unittest.main()

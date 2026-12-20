@@ -18,6 +18,8 @@ class VerdictRecord:
     sampled_crash_points: tuple[tuple[str, int, int, int], ...] = ()
     total_worlds_checked: int = 0
     total_world_count: int = 0
+    shrink_hit_cap: bool = False
+    shrink_cap: int | None = None
 
     def __post_init__(self):
         if self.status not in ("SAFE", "DEPENDS ON FILESYSTEM", "UNSAFE", "NO FAILURE FOUND"):

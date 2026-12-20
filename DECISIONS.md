@@ -482,6 +482,16 @@ Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks wh
   - Mixing `S6` to `S8` into `GALLERY`: rejected because `GALLERY` holds `(title, save(path, value))` tuples while log savers take `(root)` with custom setups and checks.
 - **Consequences:** `demo` stays byte-identical, `corpus` verifies all twelve golden verdict columns across `S1` to `S8` (and kills the torn-off mutant on `S6`), and multi-sector reports with torn off clearly tell users to rerun with `--torn`.
 
+## D-52: Deterministic ddmin shrinker, tear-point shortening, cap behavior, and torn cause template
+
+- **Decision:** Add `blackoutpy/shrink.py` with `is_legal_world`, `ShrinkResult`, `DEFAULT_SHRINK_CAP` (`2000`), and `shrink_world`. Forced units always remain persisted; strict worlds shrink by dropping any boundary tear (or choosing a shorter legal tear point) and binary-searching the shortest failing legal prefix; relaxed worlds run deterministic Zeller ddmin over chosen unforced units and then try shorter legal tear points for any surviving torn unit. If `max_checks` is hit, return the unshrunk input world with `hit_cap=True` and emit `shrink: stopped at <cap> checks` in `build_saver_report`. In `explore_properties`, shrink the failing world on `VerdictRecord`, recompute its observed image and violation message, and keep verdict text, earliest failing crash point, and exit code unchanged. In `report._select_cause`, check for a torn write before `CAUSE_A` and `CAUSE_C` so torn failures print the dedicated torn-write explanation and fix while keeping existing `S1`–`S5` sentences byte-identical.
+- **Context:** The enumerator returns the first failing world it encounters at the earliest failing crash point, which can include unrelated persisted operations; `S6` with torn writes previously fell through to `CAUSE_C` instead of explaining the torn sector write.
+- **Alternatives rejected:**
+  - Silently returning a partially shrunk world when hitting the check cap: rejected because returning the unshrunk world with an explicit `shrink: stopped at <cap> checks` line keeps cap hits loud and honest.
+  - Exhaustive brute-force minimization in production: rejected because relaxed crash points can contain many free units where exponential search is impractical, whereas ddmin guarantees 1-minimality deterministically within the cap.
+  - Shrinking only the persisted set without shortening tear points: rejected because a shorter legal tear point gives a smaller failing example at minimal extra cost.
+- **Consequences:** Failing worlds are deterministically 1-minimal and legal for the failing model, `S6` with torn writes reports the torn-write cause sentence, and `demo` output remains byte-identical.
+
 ## D-52: Answer ENOTSUP from posix._fcopyfile so macOS shutil.copyfile falls back to read and write
 
 - **Decision:** While a session is active, `posix._fcopyfile` (present on macOS only) raises `OSError(ENOTSUP)`. CPython's `shutil._fastcopy_fcopyfile` treats EINVAL and ENOTSUP as "give up on the fast path" and copies with ordinary buffered reads and writes, which the simulator models.

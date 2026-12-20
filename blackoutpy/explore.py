@@ -1,6 +1,6 @@
 """Front-door property exploration without pruning (full tree observation)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from blackoutpy.enumerate import DEFAULT_MAX_STATES, DEFAULT_SEED, check_property
 from blackoutpy.errors import (
@@ -12,7 +12,9 @@ from blackoutpy.errors import (
 from blackoutpy.limits import DEFAULT_CHECKS_TIMEOUT, DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
 from blackoutpy.model import ABSENT, OpLog, load_oplog, split_path
 from blackoutpy.session import RecordedRun, activate, run_recorded
+from blackoutpy.shrink import DEFAULT_SHRINK_CAP, shrink_world
 from blackoutpy.verdicts import VerdictRecord, combine, single
+from blackoutpy.worlds import observe
 from blackoutpy.vfs import Vfs
 
 
@@ -132,6 +134,33 @@ def _wrap_checker(prop_name, check_fn, observes, root, cache, messages, funcs=()
     return _checker
 
 
+def _shrink_verdict_record(log, observes, torn, record, wrapped, max_shrink_checks):
+    """Shrink the failing world stored on a VerdictRecord and recompute its failing image."""
+    fv = record.failing_verdict
+    if fv is None or fv.failing_world is None:
+        return record
+    k = fv.crash_point
+    acked = fv.acked
+
+    def _still_fails(candidate_world):
+        return not wrapped(observe(log, candidate_world, observes), acked)
+
+    res = shrink_world(
+        log, k, fv.failing_world, record.failing_model, torn, _still_fails,
+        max_checks=max_shrink_checks,
+    )
+    shrunk_image = observe(log, res.world, observes)
+    # Ensure the violation message cache is populated for the shrunk world's image.
+    wrapped(shrunk_image, acked)
+    new_fv = replace(fv, failing_world=res.world, failing_image=shrunk_image)
+    return replace(
+        record,
+        failing_verdict=new_fv,
+        shrink_hit_cap=res.hit_cap,
+        shrink_cap=max_shrink_checks if res.hit_cap else None,
+    )
+
+
 def explore_properties(
     recorded,
     properties,
@@ -142,6 +171,7 @@ def explore_properties(
     max_states=DEFAULT_MAX_STATES,
     funcs=(),
     timeout=DEFAULT_CHECKS_TIMEOUT,
+    max_shrink_checks=DEFAULT_SHRINK_CAP,
 ):
     """Evaluate named check(root, acked) properties across recorded's operation log."""
     if model not in ("both", "strict", "relaxed"):
@@ -174,6 +204,7 @@ def explore_properties(
                     max_states=max_states, seed=seed,
                 )
                 rec = single(mv)
+            rec = _shrink_verdict_record(log, observes, torn, rec, wrapped, max_shrink_checks)
         verdicts[prop_name] = rec
         sampled_info.extend(rec.sampled_crash_points)
         if rec.failing_verdict is not None:

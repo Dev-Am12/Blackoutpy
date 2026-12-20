@@ -129,6 +129,16 @@ def _format_lost(log, k, world, snapshots):
 
 
 def _select_cause(prop_name, log, k, world):
+    for op, torn_at in world.choices:
+        if op.kind == "W" and torn_at is not None:
+            kept = ((op.offset // SECTOR_SIZE) + torn_at) * SECTOR_SIZE - op.offset
+            total = len(op.data)
+            return (
+                f"a write was torn: only the first {kept} bytes of {total} reached the disk. "
+                "Fix: protect each record with a checksum that covers its length and payload, "
+                "and fsync before reporting success."
+            )
+
     persisted = {op.op_id: (op, torn_at) for op, torn_at in world.choices}
     lost_before_k = [
         op
@@ -209,6 +219,8 @@ def _format_failure_block(prop_name, record, result, snapshots):
     token = make_replay_token(
         result.recorded.oplog, k, record.failing_model, result.torn, world, result.seed
     )
+    if record.shrink_hit_cap:
+        lines.append(f"shrink: stopped at {record.shrink_cap} checks")
     lines.append(f"replay token: {token}")
     return lines, {"crash_point": k, "model": record.failing_model, "cause": cause, "token": token}
 
