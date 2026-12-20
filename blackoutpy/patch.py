@@ -160,6 +160,13 @@ PATCHED_NAMES = _MODELED_NAMES + tuple(REFUSED.keys())
 _ACTIVE = False
 
 
+def _is_absolute(mod, raw, is_win):
+    """Version-independent isabs: ntpath.isabs changed in 3.13 for rooted paths without a drive."""
+    if not is_win:
+        return mod.isabs(raw)
+    return mod.splitdrive(raw)[1][:1] in ("\\", "/")
+
+
 def map_path(path, root=DEFAULT_ROOT, *, path_mod=None, cwd=None):
     """Map path inside root to its M3.1 relative form ('' for root), or None if outside."""
     raw = os.fspath(path)
@@ -172,7 +179,7 @@ def map_path(path, root=DEFAULT_ROOT, *, path_mod=None, cwd=None):
 
     mod = os.path if path_mod is None else path_mod
     is_win = mod is ntpath or getattr(mod, "sep", "/") == "\\"
-    if not mod.isabs(raw):
+    if not _is_absolute(mod, raw, is_win):
         base = os.getcwd() if cwd is None else cwd
         raw = mod.join(base, raw)
 
@@ -243,6 +250,18 @@ def _fcopyfile_enotsup(*_args, **_kwargs):
 
 def _listxattr_enotsup(path=None, *, follow_symlinks=True):
     del follow_symlinks
+    filename = None
+    if path is not None and not (isinstance(path, int) and not isinstance(path, bool)):
+        try:
+            filename = os.fspath(path)
+        except TypeError:
+            filename = path
+    raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP), filename)
+
+
+def _chflags_enotsup(path=None, flags=None, *, follow_symlinks=True):
+    """macOS shutil.copystat calls chflags and tolerates ENOTSUP; file flags are not modelled."""
+    del flags, follow_symlinks
     filename = None
     if path is not None and not (isinstance(path, int) and not isinstance(path, bool)):
         try:
@@ -528,6 +547,9 @@ def _build_replacements(vfs, fds, root, orig, accepted):
             replacements[name] = _enosys
     if _exists_attr("os.listxattr"):
         replacements["os.listxattr"] = _listxattr_enotsup
+    for name in ("os.chflags", "os.lchflags"):
+        if _exists_attr(name):
+            replacements[name] = _chflags_enotsup
     if _exists_attr("posix._fcopyfile"):
         # macOS shutil.copyfile calls posix._fcopyfile on descriptors; ENOTSUP makes it fall back to read and write.
         replacements["posix._fcopyfile"] = _fcopyfile_enotsup

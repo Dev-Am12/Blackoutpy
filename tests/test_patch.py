@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 from blackoutpy.errors import BlackoutpyError, UnsupportedCallError
 from blackoutpy.patch import PATCHED_NAMES, REFUSED, map_path
@@ -184,6 +185,29 @@ class PatchTests(unittest.TestCase):
         )
         with self.assertRaises(UnsupportedCallError):
             map_path(b"some/bytes/path", win_root, path_mod=ntpath)
+
+    def test_I_windows_rooted_paths_do_not_depend_on_the_isabs_version(self):
+        """Windows 3.13 changed ntpath.isabs('/x') to False; mapping must give the same answer."""
+        def isabs_313(path):
+            # Python 3.13+: a path needs a drive and a root to be absolute.
+            drive, rest = ntpath.splitdrive(os.fspath(path))
+            return bool(drive) and rest[:1] in ("\\", "/")
+
+        cwd = "D:\\a\\Blackoutpy\\Blackoutpy"
+        for label, isabs in (("current", ntpath.isabs), ("3.13 rules", isabs_313)):
+            with self.subTest(isabs=label), mock.patch.object(ntpath, "isabs", isabs):
+                rootless = "/__blackoutpy__/root"
+                self.assertEqual(
+                    map_path("/__blackoutpy__/root\\d\\a", rootless, path_mod=ntpath, cwd=cwd), "d/a"
+                )
+                self.assertEqual(map_path(rootless, rootless, path_mod=ntpath, cwd=cwd), "")
+                self.assertIsNone(map_path("/__blackoutpy__/root2/a", rootless, path_mod=ntpath, cwd=cwd))
+                self.assertIsNone(map_path("rel\\x", rootless, path_mod=ntpath, cwd=cwd))
+                drive_root = "Z:\\__blackoutpy__\\root"
+                self.assertEqual(
+                    map_path("Z:/__blackoutpy__/root/d/a", drive_root, path_mod=ntpath, cwd=cwd), "d/a"
+                )
+                self.assertIsNone(map_path("/__blackoutpy__/root/d", drive_root, path_mod=ntpath, cwd=cwd))
 
     def test_truncate_and_ftruncate_modelled_and_recorded(self):
         """os.truncate and os.ftruncate shrink/grow with zeros, record truncate, and check errors."""

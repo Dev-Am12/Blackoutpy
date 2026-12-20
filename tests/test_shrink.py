@@ -9,7 +9,7 @@ from blackoutpy.enumerate import check_property
 from blackoutpy.explore import explore_properties
 from blackoutpy.model import load_oplog
 from blackoutpy.report import build_saver_report
-from blackoutpy.session import RecordedRun
+from blackoutpy.session import VIRTUAL_ROOT, RecordedRun
 from blackoutpy.shrink import DEFAULT_SHRINK_CAP, is_legal_world, shrink_world
 from blackoutpy.vfs import Vfs
 from blackoutpy.worlds import World, acked_tokens, build_units, list_worlds, observe
@@ -194,7 +194,7 @@ class ShrinkTests(unittest.TestCase):
         self.assertEqual(DEFAULT_SHRINK_CAP, 2000)
 
         # Verify report prints "shrink: stopped at <cap> checks" when explore_properties hits cap.
-        recorded = RecordedRun(oplog=raw, root="/__blackoutpy__/root", vfs=Vfs(dirs=("d",)), calls=list(raw["calls"]))
+        recorded = RecordedRun(oplog=raw, root=VIRTUAL_ROOT, vfs=Vfs(dirs=("d",)), calls=list(raw["calls"]))
         exp = explore_properties(
             recorded,
             {"ATOMICITY": lambda _r, _a: "boom"},
@@ -217,7 +217,7 @@ class ShrinkTests(unittest.TestCase):
             ],
         }
         rec_k5 = RecordedRun(
-            oplog=raw_k5, root="/__blackoutpy__/root", vfs=Vfs(dirs=("d",)), calls=list(raw_k5["calls"])
+            oplog=raw_k5, root=VIRTUAL_ROOT, vfs=Vfs(dirs=("d",)), calls=list(raw_k5["calls"])
         )
         exp_k5 = explore_properties(
             rec_k5,

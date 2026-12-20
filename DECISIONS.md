@@ -492,9 +492,16 @@ Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks wh
   - Shrinking only the persisted set without shortening tear points: rejected because a shorter legal tear point gives a smaller failing example at minimal extra cost.
 - **Consequences:** Failing worlds are deterministically 1-minimal and legal for the failing model, `S6` with torn writes reports the torn-write cause sentence, and `demo` output remains byte-identical.
 
-## D-52: Answer ENOTSUP from posix._fcopyfile so macOS shutil.copyfile falls back to read and write
+## D-53: Answer ENOTSUP from posix._fcopyfile so macOS shutil.copyfile falls back to read and write
 
 - **Decision:** While a session is active, `posix._fcopyfile` (present on macOS only) raises `OSError(ENOTSUP)`. CPython's `shutil._fastcopy_fcopyfile` treats EINVAL and ENOTSUP as "give up on the fast path" and copies with ordinary buffered reads and writes, which the simulator models.
 - **Context:** CI on macOS 3.11 and 3.14 failed `shutil.copy`, `copy2` and `copyfile` with `EBADF`: the real `_fcopyfile` was called on a virtual descriptor. Same family as D-47 (`os.sendfile`, `os.copy_file_range`).
 - **Alternatives rejected:** refusing `shutil.copyfile` by name on macOS (the verdict would depend on the judge's system); wrapping `shutil.copyfile` itself (hides which fast path failed).
 - **Consequences:** `shutil.copy`, `copy2`, `copyfile` and same-directory `move` behave the same on Linux, macOS and Windows. The test simulates the macOS function on other POSIX systems and uses the real one on macOS.
+
+## D-54: Stub chflags and lchflags with ENOTSUP, make Windows root mapping independent of isabs, audit shutil's source
+
+- **Decision:** `os.chflags` and `os.lchflags` (macOS and BSD) raise `OSError(ENOTSUP)` with the path while a session is active, like `os.listxattr` (same family as D-47). CPython's `shutil.copystat` calls `chflags` whenever the stat result has `st_flags` and ignores ENOTSUP, so `copy2` and `copystat` finish. The modelled stat result carries `st_flags = 0` where the platform has that field. `map_path` on Windows no longer calls `ntpath.isabs`: a path is absolute when the part after the drive starts with a separator, which is what 3.12 and earlier answered. A test reads `shutil`'s source with `ast` and requires every `os` name it uses to be classified, so a name reachable only on another operating system is decided when it first appears.
+- **Context:** macOS CI failed `shutil.copy2` with `os.chflags` refused after the `_fcopyfile` fix (D-53); the fix had been checked only against the first failing call. Windows 3.13 and 3.14 CI failed two step 3.5 tests because Python 3.13 changed `ntpath.isabs("/x")` to False, so the tests' hardcoded root `/__blackoutpy__/root` never matched any path. The tests now use `VIRTUAL_ROOT`.
+- **Alternatives rejected:** accepting `chflags` as a silent no-op (the program would believe the flags were set); refusing it by name (the verdict would depend on the judge's system); only changing the tests for Windows (the same drive-less root would still break on 3.13 and later).
+- **Consequences:** `shutil.copy`, `copy2`, `copystat`, `copyfile` and `move` behave the same on Linux, macOS and Windows. Tests simulate macOS (`_fcopyfile`, `chflags`, `st_flags`) and the 3.13 `isabs` rules on every platform and Python.

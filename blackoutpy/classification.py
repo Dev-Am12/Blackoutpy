@@ -17,7 +17,7 @@ _OS_MODELLED = (
 )
 
 # Honest ENOSYS/ENOTSUP stubs so stdlib fast-copy/xattr fallbacks run through open().
-_OS_ERRNO_STUBS = ("copy_file_range", "listxattr", "sendfile")
+_OS_ERRNO_STUBS = ("chflags", "copy_file_range", "lchflags", "listxattr", "sendfile")
 
 _OS_ACCEPTED = ("chmod", "fchmod", "utime")
 
@@ -114,8 +114,6 @@ _OS_REFUSED = {
     "unsetenv": "mutating process environment is not modelled",
     "unshare": "namespaces are not modelled",
     "writev": "vectored I/O is not modelled; use os.write",
-    "chflags": "file flags are not modelled",
-    "lchflags": "file flags are not modelled",
     "statx": "use os.stat instead",
     "memfd_create": "memory descriptors are not modelled",
     "timerfd_create": "timer descriptors are not modelled",

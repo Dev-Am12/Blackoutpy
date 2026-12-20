@@ -197,7 +197,7 @@ class ReportTests(unittest.TestCase):
         from blackoutpy import explore
         from blackoutpy.explore import explore_properties
         from blackoutpy.report import CAUSE_A, CAUSE_B, CAUSE_C, CAUSE_D, build_saver_report
-        from blackoutpy.session import RecordedRun
+        from blackoutpy.session import VIRTUAL_ROOT, RecordedRun
         from blackoutpy.vfs import Vfs
 
         # S1 -> CAUSE_C, S3 -> CAUSE_A, S4 -> CAUSE_B
@@ -229,7 +229,7 @@ class ReportTests(unittest.TestCase):
         }
         rec = RecordedRun(
             oplog=raw,
-            root="/__blackoutpy__/root",
+            root=VIRTUAL_ROOT,
             vfs=Vfs(dirs=("d",), files={"d/a": b"A", "d/b": b"A"}),
             calls=list(raw["calls"]),
         )

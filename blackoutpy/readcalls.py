@@ -52,10 +52,10 @@ def _make_stat_result(kind, inode, size):
         mode = stat.S_IFREG | 0o644
         st_ino = inode
         st_size = size
-    return os.stat_result(
-        (mode, st_ino, 0, 1, 0, 0, st_size, 0, 0, 0),
-        {"st_atime_ns": 0, "st_mtime_ns": 0, "st_ctime_ns": 0},
-    )
+    extra = {"st_atime_ns": 0, "st_mtime_ns": 0, "st_ctime_ns": 0}
+    if hasattr(os.stat_result, "st_flags"):  # macOS and BSD only; unknown keys are rejected elsewhere
+        extra["st_flags"] = 0
+    return os.stat_result((mode, st_ino, 0, 1, 0, 0, st_size, 0, 0, 0), extra)
 
 
 def _resolve_entry(vfs, rel, caller_path):
