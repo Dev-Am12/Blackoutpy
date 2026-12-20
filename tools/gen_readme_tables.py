@@ -11,11 +11,16 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_README = REPO_ROOT / "README.md"
 DEFAULT_HOSTILE_DIR = REPO_ROOT / "hostile"
 DEFAULT_EVIDENCE_DIR = REPO_ROOT / "evidence"
+DEFAULT_GOLDEN = REPO_ROOT / "tests" / "golden_verdicts.json"
 
 BEGIN_MARKER = "<!-- BEGIN hostile-table -->"
 END_MARKER = "<!-- END hostile-table -->"
 CONF_BEGIN_MARKER = "<!-- BEGIN conformance-table -->"
 CONF_END_MARKER = "<!-- END conformance-table -->"
+CONTRAST_BEGIN_MARKER = "<!-- BEGIN contrast-table -->"
+CONTRAST_END_MARKER = "<!-- END contrast-table -->"
+GALLERY_BEGIN_MARKER = "<!-- BEGIN gallery-table -->"
+GALLERY_END_MARKER = "<!-- END gallery-table -->"
 
 _DESCRIPTIONS = {
     "accepted_chmod_utime.py": "chmod and utime run as counted no-ops",
@@ -141,6 +146,97 @@ def render_conformance_table(evidence_dir=DEFAULT_EVIDENCE_DIR):
     return "\n".join(rows)
 
 
+def render_contrast_table(golden_path=DEFAULT_GOLDEN):
+    """Render the S1/S3/S5 contrast table from tests/golden_verdicts.json."""
+    data = json.loads(Path(golden_path).read_text(encoding="utf-8"))
+    by_id = {entry["id"]: entry for entry in data["savers"]}
+    rows = [
+        "| saver | atomicity | durability |",
+        "| --- | --- | --- |",
+    ]
+    for sid in ("S1", "S3", "S5"):
+        entry = by_id[sid]
+        a_v = entry["expected"]["atomicity"]["verdict"]
+        d_v = entry["expected"]["durability"]["verdict"]
+        rows.append(f"| `{sid}` {entry['title']} | {a_v} | {d_v} |")
+    return "\n".join(rows)
+
+
+def render_gallery_table(golden_path=DEFAULT_GOLDEN):
+    """Render the S1..S9 gallery table from tests/golden_verdicts.json."""
+    data = json.loads(Path(golden_path).read_text(encoding="utf-8"))
+    rows = [
+        "| id | saver | A | D | A (torn) | D (torn) |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for entry in data["savers"]:
+        title = _escape_cell(entry["title"])
+        if len(title) > 52:
+            title = title[:49] + "..."
+        exp = entry["expected"]
+        rows.append(
+            f"| `{entry['id']}` | {title} | {exp['atomicity']['verdict']} | "
+            f"{exp['durability']['verdict']} | {exp['atomicity']['verdict_torn']} | "
+            f"{exp['durability']['verdict_torn']} |"
+        )
+    return "\n".join(rows)
+
+
+def _check_region(readme_path, begin, end, expected_body, label):
+    text = Path(readme_path).read_text(encoding="utf-8")
+    parts = _split_markers(text, begin, end)
+    if parts is None:
+        return 2, f"missing {begin} / {end} markers in {readme_path}"
+    _, middle, _ = parts
+    expected = "\n" + expected_body + "\n"
+    if middle != expected:
+        return 1, f"README {label} is out of date; run: python tools/gen_readme_tables.py --write"
+    return 0, f"README {label} is up to date"
+
+
+def _write_region(readme_path, begin, end, body):
+    path = Path(readme_path)
+    text = path.read_text(encoding="utf-8")
+    parts = _split_markers(text, begin, end)
+    if parts is None:
+        return 2, f"missing {begin} / {end} markers in {readme_path}"
+    before, _, after = parts
+    path.write_text(before + begin + "\n" + body + "\n" + end + after, encoding="utf-8", newline="\n")
+    return 0, f"updated {readme_path}"
+
+
+def check_contrast_readme(readme_path=DEFAULT_README, golden_path=DEFAULT_GOLDEN):
+    """Return (exit_code, message) comparing README's contrast table to golden_verdicts.json."""
+    return _check_region(
+        readme_path, CONTRAST_BEGIN_MARKER, CONTRAST_END_MARKER,
+        render_contrast_table(golden_path), "contrast table",
+    )
+
+
+def write_contrast_readme(readme_path=DEFAULT_README, golden_path=DEFAULT_GOLDEN):
+    """Replace the README contrast marker region with generated output."""
+    return _write_region(
+        readme_path, CONTRAST_BEGIN_MARKER, CONTRAST_END_MARKER,
+        render_contrast_table(golden_path),
+    )
+
+
+def check_gallery_readme(readme_path=DEFAULT_README, golden_path=DEFAULT_GOLDEN):
+    """Return (exit_code, message) comparing README's gallery table to golden_verdicts.json."""
+    return _check_region(
+        readme_path, GALLERY_BEGIN_MARKER, GALLERY_END_MARKER,
+        render_gallery_table(golden_path), "gallery table",
+    )
+
+
+def write_gallery_readme(readme_path=DEFAULT_README, golden_path=DEFAULT_GOLDEN):
+    """Replace the README gallery marker region with generated output."""
+    return _write_region(
+        readme_path, GALLERY_BEGIN_MARKER, GALLERY_END_MARKER,
+        render_gallery_table(golden_path),
+    )
+
+
 def check_conformance_readme(readme_path=DEFAULT_README, evidence_dir=DEFAULT_EVIDENCE_DIR):
     """Return (exit_code, message) comparing README's conformance table to evidence JSON files."""
     text = Path(readme_path).read_text(encoding="utf-8")
@@ -206,14 +302,22 @@ def main(argv=None):
     parser.add_argument("--hostile-dir", default=str(DEFAULT_HOSTILE_DIR), help="Path to hostile/.")
     args = parser.parse_args(argv)
 
+    readme_text = Path(args.readme).read_text(encoding="utf-8")
+    checks = [
+        (CONTRAST_BEGIN_MARKER, lambda: check_contrast_readme(args.readme), lambda: write_contrast_readme(args.readme)),
+        (GALLERY_BEGIN_MARKER, lambda: check_gallery_readme(args.readme), lambda: write_gallery_readme(args.readme)),
+        (CONF_BEGIN_MARKER, lambda: check_conformance_readme(args.readme), lambda: write_conformance_readme(args.readme)),
+    ]
     if args.check:
         rc, msg = check_readme(args.readme, args.hostile_dir)
-        if rc == 0 and CONF_BEGIN_MARKER in Path(args.readme).read_text(encoding="utf-8"):
-            rc, msg = check_conformance_readme(args.readme)
+        for marker, chk_fn, _ in checks:
+            if rc == 0 and marker in readme_text:
+                rc, msg = chk_fn()
     else:
         rc, msg = write_readme(args.readme, args.hostile_dir)
-        if rc == 0 and CONF_BEGIN_MARKER in Path(args.readme).read_text(encoding="utf-8"):
-            rc, msg = write_conformance_readme(args.readme)
+        for marker, _, wrt_fn in checks:
+            if rc == 0 and marker in readme_text:
+                rc, msg = wrt_fn()
     stream = sys.stdout if rc == 0 else sys.stderr
     stream.write(msg + "\n")
     return rc

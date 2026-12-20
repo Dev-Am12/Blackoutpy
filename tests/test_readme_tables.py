@@ -49,6 +49,40 @@ class ReadmeTablesTests(unittest.TestCase):
             rc, _message = gen_readme_tables.check_conformance_readme(copy_path)
             self.assertEqual(rc, 1)
 
+    def test_readme_contrast_table_matches_generator(self):
+        """README.md contrast-table region matches tests/golden_verdicts.json."""
+        rc, message = gen_readme_tables.check_contrast_readme(README_PATH)
+        self.assertEqual(rc, 0, msg=message)
+
+    def test_readme_contrast_table_drift_control_fails(self):
+        """Tampering with the contrast-table region fails check_contrast_readme."""
+        original = README_PATH.read_text(encoding="utf-8")
+        marker = gen_readme_tables.CONTRAST_BEGIN_MARKER
+        self.assertIn(marker, original)
+        tampered = original.replace(marker + "\n", marker + "\n| S1 | FAKE | FAKE |\n", 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_path = Path(tmp) / "README.md"
+            copy_path.write_text(tampered, encoding="utf-8", newline="\n")
+            rc, _message = gen_readme_tables.check_contrast_readme(copy_path)
+            self.assertEqual(rc, 1)
+
+    def test_readme_gallery_table_matches_generator(self):
+        """README.md gallery-table region matches tests/golden_verdicts.json (S1..S9)."""
+        rc, message = gen_readme_tables.check_gallery_readme(README_PATH)
+        self.assertEqual(rc, 0, msg=message)
+
+    def test_readme_gallery_table_drift_control_fails(self):
+        """Tampering with the gallery-table region fails check_gallery_readme."""
+        original = README_PATH.read_text(encoding="utf-8")
+        marker = gen_readme_tables.GALLERY_BEGIN_MARKER
+        self.assertIn(marker, original)
+        tampered = original.replace(marker + "\n", marker + "\n| S9 | fake | SAFE | SAFE | SAFE | SAFE |\n", 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_path = Path(tmp) / "README.md"
+            copy_path.write_text(tampered, encoding="utf-8", newline="\n")
+            rc, _message = gen_readme_tables.check_gallery_readme(copy_path)
+            self.assertEqual(rc, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

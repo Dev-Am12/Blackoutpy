@@ -616,6 +616,16 @@ Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks wh
   - Changing the `bp1.` token format to store tear indices: rejected because existing tokens must remain valid.
 - **Consequences:** All five defects are fixed without altering any verdict, replay token, or `demo` output; `corpus` remains `9 of 9` and `os.umask` calls are counted on `accepted:`.
 
+## D-66: README truth pass, generated contrast and gallery tables, and backticked-path check
+
+- **Decision:** Add `contrast-table` (`S1`, `S3`, `S5`) and `gallery-table` (`S1` to `S9`) generators to `tools/gen_readme_tables.py` sourced from `tests/golden_verdicts.json` (truncating long gallery titles cleanly so rows stay within the line-length limit). Restructure `README.md` so the pitch, contrast table, and one-line summary of `--fsync-fail`, `--barriers`, and `--materialize` appear before `demo`; remove the stale `fsync` failure bullet; list all three committed evidence files in `evidence/README.md`; add the Comparison section using only the stated verified facts; and add drift controls plus regression checks for `not injected yet` and backticked repository paths in `tests/test_readme_tables.py` and `tests/test_docs_commands.py`. Redirect `--materialize` commands to a temporary directory inside `tests/test_docs_commands.py` so running the documented command leaves the working tree clean.
+- **Context:** G2 review found stale claims in `README.md` (claiming `fsync` failure was not injected yet and listing eight savers) and `evidence/README.md` (omitting `conformance_full_posix.json`).
+- **Alternatives rejected:**
+  - Typing the contrast and gallery tables by hand: rejected because generated tables cannot drift from `tests/golden_verdicts.json`.
+  - Leaving `--materialize out` unexecuted in `tests/test_docs_commands.py`: rejected because every documented `$` command must run and verify its exit code.
+- **Consequences:** Every README table matches its source file, every documented `$` command runs cleanly, no stale `not injected yet` text remains, and every backticked repository path is verified to exist.
+
+
 
 
 

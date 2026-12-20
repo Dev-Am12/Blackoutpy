@@ -2,10 +2,18 @@
 
 Blackoutpy pretends the power was cut at every moment of Python file-saving code, enumerates the disk states its
 stated model allows, checks your invariant on each one, and reports the smallest failing timeline with a replay token.
-
-## Discipline
-
 Precision lane, Code Olympics Winter 2026.
+
+<!-- BEGIN contrast-table -->
+| saver | atomicity | durability |
+| --- | --- | --- |
+| `S1` naive overwrite (truncate, write, close) | UNSAFE | UNSAFE |
+| `S3` temp file plus rename, no fsync | DEPENDS ON FILESYSTEM | UNSAFE |
+| `S5` temp file, fsync file, rename, fsync directory | SAFE | SAFE |
+<!-- END contrast-table -->
+
+Go further with `--fsync-fail N|each` (inject `EIO` into file sync calls), `--barriers` (rank which sync calls are
+load-bearing), and `--materialize DIR` (write a failing world's full tree and `TIMELINE.txt` to a real folder).
 
 ## Run it
 
@@ -26,6 +34,12 @@ Blackoutpy demo: five ways to save a settings file, power cut at every moment
   S3 temp file plus rename, no fsync              DEPENDS ON FILESYSTEM  UNSAFE
   S4 temp file, fsync file, rename, no dir fsync  SAFE                   UNSAFE
   S5 temp file, fsync file, rename, fsync dir     SAFE                   SAFE
+```
+
+## Tests
+
+```text
+$ python -m unittest discover -s tests   # exit 0
 ```
 
 ## Check your own save function
@@ -54,15 +68,8 @@ Replay any printed `bp1.` token against the same saver and inputs (exit `1` when
 python -m blackoutpy replay <token> examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}'
 ```
 
-Add `--model strict|relaxed`, `--torn`, `--fsync-fail N|each`, `--barriers`, `--materialize DIR`, `--order value,path`,
-`--seed N`, `--timeout SECONDS`, or `--out FILE`. `--materialize DIR` writes each failing world's full tree and
-`TIMELINE.txt` under an empty or new folder `DIR` (leaving it uncreated when nothing fails).
-
-Exit codes:
-
-- `0`: no failing world found under the selected model(s)
-- `1`: a failing world was found under any selected model (`DEPENDS ON FILESYSTEM` counts as `1`)
-- `2`: tool, workload, or usage error (never prints a traceback for user mistakes)
+Exit codes: `0` no failing world found; `1` failing world found (`DEPENDS ON FILESYSTEM` counts as `1`);
+`2` tool, workload, or usage error (no traceback for user mistakes).
 
 ## What it checks
 
@@ -79,27 +86,6 @@ Two persistence models run by default:
   order (atomic rename groups stay whole). It represents a pessimistic filesystem where data, size, and directory
   updates can reorder independently.
 
-Torn 512-byte sector writes are off by default; pass `--torn` to enable them.
-
-## Injecting fsync failures
-
-Pass `--fsync-fail N` (1-based file `fsync`/`fdatasync` call index) or `--fsync-fail each` to inject `OSError(EIO)`
-into file sync calls and record the failed sync in the model (modeling the failed-fsync page-discard bug class). When
-`save()` lets `EIO` escape, the run ends without `ack` and the log up to that point is explored (skipping the post-save
-sanity load). With `each`, Blackoutpy runs the failure-free case and each file sync call in turn and reports the worst
-verdict per property. Directory `fsync` calls (`fsyncdir`) and errors other than `EIO` are not injected.
-
-## Barrier necessity
-
-Pass `--barriers` on `check` (cannot be combined with `--fsync-fail`) to drop each recorded `fsync`, `fdatasync`, and
-directory `fsync` call in turn without re-running `save()`, plus up to 10 pairs of redundant calls, and report which
-barriers are `LOAD-BEARING`, `REDUNDANT ALONE`, or `NEEDED TOGETHER`:
-
-```text
-$ python -m blackoutpy check examples/gallery.py:s5_save load --old '{"a": 1}' --new '{"a": 2}' --barriers  # exit 0
-$ python -m blackoutpy check examples/redundant_fsync.py:save load --old '{"a": 1}' --new '{"a": 2}' --barriers  # exit 0
-```
-
 Verdicts:
 
 - `SAFE`: passed both models in an exhaustive search.
@@ -108,83 +94,85 @@ Verdicts:
 - `NO FAILURE FOUND in N sampled worlds (not a proof)`: sampled search exceeded 16,384 worlds at one or more crash
   points and found no failure; it is never labelled `SAFE`.
 
-## What this does not prove
+## Deep-dive flags
 
-- Both enumerators were derived from the same specification (`docs/MODEL.md`), so agreement proves the code matches
-  the specification, not that the specification matches real disks.
-- The strict model is the optimistic ordered-journal model; the relaxed model is the pessimistic one; real
-  filesystems lie between them.
-- A rename between two directories is treated as one atomic group that is forced as a whole if either directory is
-  synced; this can only hide the state of the source name, never the target.
-- Directory durability verdicts are statements about the POSIX model; real Windows has no documented way for a program
-  to flush a directory. The simulator accepts directory descriptors on every platform, so a save function that skips
-  the directory flush on Windows with an `os.name` check will be checked without it there.
-- The tool checks the code you give it; it does not look at your disk.
-- On POSIX (Linux and macOS CI), `python tools/kill_crosscheck.py` cross-checks process-crash worlds against real
-  `SIGKILL` runs; this validates process-crash boundaries only, not power-loss behaviour.
-- How a buffered write is split into operations follows the interpreter's own buffered writer, which changed for a
-  single write of exactly the buffer size in Python 3.13, so a verdict is a statement about your code on the
-  interpreter that ran it; every report prints the Python version.
+### Torn writes (`--torn`)
 
-## Not handled
+Torn 512-byte sector writes are off by default; pass `--torn` to test partial sector-aligned writes:
 
-- Threads and signals.
-- `mmap`.
-- Subprocesses.
-- `sqlite3`.
-- Hard links and symlinks (`os.link` and `os.symlink` raise `UnsupportedCallError`).
-- Permissions, ownership, and timestamps: `os.chmod`, `os.fchmod`, `os.utime`, `fcntl.flock`, and `fcntl.lockf`
-  run as counted no-ops (never touching content, size, names, or barriers) and are listed on the `accepted:` line
-  of the report; `os.chown`, `os.fchown`, `os.lchown`, and `os.path.getmtime`/`getatime`/`getctime` are refused.
-- Directory renames (refused with `VfsUnsupportedError` naming the operation).
-- Disk-full errors.
-- Crashes during recovery.
-- Direct `io.FileIO` and `io.open_code` are refused by the classification table, every unclassified public callable
-  on `os`, `posix`/`nt`, `io`, and `fcntl` is refused by default, and a lazy `sys.addaudithook` tripwire stops
-  escaped real file writes, renames, removes, mkdirs, rmdirs, truncates, links, chmods, and utimes (recording the
-  error even if caught). Residual: Python emits no audit event for `os.write`, `os.pwrite`, `os.ftruncate`,
-  `os.fsync`, or `os.sync`, so a real descriptor opened before a session started is not guarded.
-- Resource caps: single file size is capped at 64 MiB, total written payload per run at 16 MiB, and recorded calls
-  per run at 100,000; exceeding a cap raises `UnsupportedCallError`.
-- Determinism shims: while a session is active, `time` clocks (`time`, `monotonic`, `perf_counter`,
-  `process_time`, `thread_time`, and `*_ns` plus `clock_gettime*` where present), `random`, `random._urandom`
-  (covering `SystemRandom` and `secrets`), `os.urandom` (covering `uuid.uuid4`), `os.getpid`, and `tempfile` names
-  are seeded deterministically from the session seed; `time.sleep` sleeps for real and advances the shimmed clocks.
-  `uuid.uuid1` and `uuid.getnode` are refused (`use uuid.uuid4 or uuid.uuid5`). Not seeded: `datetime.datetime.now`
-  (implemented in C) and `from time import time` aliases (not swept; use `time.time()`). `from uuid import uuid4`
-  works because `uuid.uuid4` reads `os.urandom` at call time.
-- Observation contract and pruning: `check_saver` collects the paths `load` reads under a read trap and prunes
-  unrelated writes/truncates (`explore(..., observes=None)` disables pruning). Reading a file outside `observes` or
-  a tainted inode expands `observes` and re-explores up to 3 rounds (printing `observation: expanded to include ...`);
-  directory listings read names only and expand nothing. Non-converging dynamic reads exit 2.
-- Wall-clock limits: an internal watchdog thread stops each workload run after 30 seconds and each property's checks
-  after 120 seconds (adjustable via `--timeout SECONDS`; checks get four times that) using
-  `PyThreadState_SetAsyncExc` with `TimeLimitError` (exit 2). Code blocked inside a single C call cannot be
-  interrupted until it returns to Python bytecode.
-- Observation calls: `os.path.exists`, `os.path.isfile`, `os.path.isdir`, `os.path.lexists`, `os.path.islink`,
-  `os.path.getsize`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`, `os.scandir`, `os.walk`, `os.access`, and
-  `os.makedirs` are modelled against the volatile virtual disk; `os.fwalk`, `os.chown`, `os.fchown`, `os.lchown`,
-  `os.readlink`, and `os.path.getmtime`/`getatime`/`getctime` are refused.
-- `pathlib`: `write_text`, `write_bytes`, `read_text`, `read_bytes`, `open`, `rename`, `replace`, `unlink`
-  (including `missing_ok`), `mkdir` (`parents`, `exist_ok`), `exists`, `is_file`, `is_dir`, `iterdir`, `glob`,
-  `rglob`, `resolve(strict=False)`, and `touch` (`exist_ok=True` and `False`) work over the virtual disk.
-- `tempfile`: `mkstemp`, `mkdtemp`, `NamedTemporaryFile` (`delete=True` unlinks on close through patched
-  `os.unlink`; `delete=False` does not), and `gettempdir` work with deterministic names and a lazy durable
-  `<root>/tmp` directory; `TemporaryFile` and `TemporaryDirectory` cleanup (`shutil.rmtree`) are refused by name.
-- `shutil`: `shutil.copy`, `shutil.copy2`, `shutil.copyfile`, and `shutil.move` work over the virtual disk
-  (`os.sendfile` and `os.copy_file_range` answer `ENOSYS` and `os.listxattr` answers `ENOTSUP` so stdlib fallbacks
-  run through `open()`, and on Windows `shutil.copy2` bypasses `_winapi.CopyFile2` to run `copyfile` and
-  `copystat`). `shutil.copytree` and `shutil.rmtree` are refused by name.
-- Refused modules (installed only when already present in `sys.modules` at session start): `subprocess.Popen` (which
-  also stops `subprocess.run`, `call`, `check_call`, and `check_output`), `mmap.mmap`, `sqlite3.connect`,
-  `threading.Thread.start` (except internal threads marked `_blackoutpy_internal = True`), and `asyncio.run`.
-  Residual: a lazy import of one of these modules inside a checked `save` function escapes installation.
-- `fsync` failure (`EIO`) is not injected yet during `run_recorded` or CLI runs.
-- Save functions that read files other than through the supported intercepted calls (`open`, `io.open`, `os.open`,
-  `os.fdopen`, `os.read`, `os.write`, `os.pread`/`os.pwrite` on POSIX, `os.lseek`, `os.truncate`, `os.ftruncate`,
-  `os.fsync`, `os.fdatasync`, `os.replace`, `os.rename`, `os.unlink`, `os.remove`, `os.mkdir`, `os.rmdir`,
-  `os.makedirs`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`, `os.access`, and
-  `os.path.{exists,lexists,isfile,isdir,islink,getsize}`).
+```text
+$ python -m blackoutpy check examples/gallery.py:s3_save load --old '{"a": 1}' --new '{"a": 2}' --torn   # exit 1
+```
+
+### Injecting fsync failures (`--fsync-fail`)
+
+Pass `--fsync-fail N` (1-based file `fsync`/`fdatasync` call index) or `--fsync-fail each` to inject `OSError(EIO)`
+into file sync calls and record the failed sync in the model (directory `fsync` calls and errors other than `EIO` are
+not injected). `--fsync-fail` on a saver with no file fsync call exits 2 with
+`the run has only 0 file fsync calls; --fsync-fail each never fires`. A saver that lets `EIO` escape ends the run
+without `ack`, skips the post-save sanity load, and can get `SAFE` with an `and save() did not catch it` note:
+
+```text
+$ python -m blackoutpy check examples/gallery.py:s5_save load --old '{"a":1}' --new '{"a":2}' --fsync-fail each # exit 0
+```
+
+### Barrier necessity (`--barriers`)
+
+Pass `--barriers` on `check` (cannot be combined with `--fsync-fail`) to remove each recorded `fsync`, `fdatasync`,
+and directory `fsync` call in turn without re-running `save()`, plus up to 10 redundant pairs:
+
+```text
+$ python -m blackoutpy check examples/gallery.py:s3_save load --old '{"a": 1}' --new '{"a": 2}' --barriers   # exit 1
+```
+
+### Materializing a failing world (`--materialize`)
+
+Pass `--materialize DIR` to write each failing property's full persisted tree and `TIMELINE.txt` under an empty or new
+folder `DIR` (leaving it uncreated when nothing fails):
+
+```text
+$ python -m blackoutpy check examples/gallery.py:s3_save load --old '{"a":1}' --new '{"a":2}' --materialize out # exit 1
+```
+
+## Gallery (S1 to S9)
+
+Generated from `tests/golden_verdicts.json` by `python tools/gen_readme_tables.py --write`:
+
+<!-- BEGIN gallery-table -->
+| id | saver | A | D | A (torn) | D (torn) |
+| --- | --- | --- | --- | --- | --- |
+| `S1` | naive overwrite (truncate, write, close) | UNSAFE | UNSAFE | UNSAFE | UNSAFE |
+| `S2` | overwrite plus flush, no fsync | UNSAFE | UNSAFE | UNSAFE | UNSAFE |
+| `S3` | temp file plus rename, no fsync | DEPENDS ON FILESYSTEM | UNSAFE | DEPENDS ON FILESYSTEM | UNSAFE |
+| `S4` | temp file, fsync file, rename, no directory fsync | SAFE | UNSAFE | SAFE | UNSAFE |
+| `S5` | temp file, fsync file, rename, fsync directory | SAFE | SAFE | SAFE | SAFE |
+| `S6` | append log: length prefix, no checksum, reader re... | SAFE | SAFE | DEPENDS ON FILESYSTEM | SAFE |
+| `S7` | append log: length plus CRC32 over length and pay... | SAFE | SAFE | SAFE | SAFE |
+| `S8` | S7 with the acknowledgement before the fsync | SAFE | UNSAFE | SAFE | UNSAFE |
+| `S9` | retry fsync after EIO, rename, fsync directory, t... | UNSAFE | UNSAFE | UNSAFE | UNSAFE |
+<!-- END gallery-table -->
+
+## Verification
+
+| claim | command | evidence file |
+| --- | --- | --- |
+| Reference enumerator diff | `python tools/diff_reference.py --quick` | `evidence/ref_diff_full.json` |
+| Conformance on `nt` | `python tools/conformance.py --programs 5000` | `evidence/conformance_full_nt.json` |
+| Conformance on `posix` | `python tools/conformance.py --programs 5000` | `evidence/conformance_full_posix.json` |
+| Golden corpus (S1 to S9) | `python -m blackoutpy corpus` | `tests/golden_verdicts.json` |
+| Kill cross-check (POSIX CI only) | `python tools/kill_crosscheck.py` | none (POSIX CI only) |
+
+```text
+$ python -m blackoutpy corpus   # exit 0
+$ python tools/diff_reference.py --quick   # exit 0
+```
+
+<!-- BEGIN conformance-table -->
+| platform | programs | outcomes compared | known divergences | unexpected |
+| --- | --- | --- | --- | --- |
+| `nt` | 5000 | 98271 | 188 | 0 |
+| `posix` | 5000 | 100030 | 0 | 0 |
+<!-- END conformance-table -->
 
 ## Edge cases tested
 
@@ -252,17 +240,96 @@ Generated from `hostile/` by `python tools/gen_readme_tables.py --write` (`--che
 | `zero_byte_writes.py` | zero-byte writes emit no log entries | 0 | `ATOMICITY   SAFE` |
 <!-- END hostile-table -->
 
-## Decisions
+## What this does not prove
 
-- Standard library only: no third-party dependencies ([DECISIONS.md#d-01](DECISIONS.md#d-01-standard-library-only)).
-- Two models bracketing real filesystems, with torn writes off by default
-  ([DECISIONS.md#d-22](DECISIONS.md#d-22-default-to-both-strict-and-relaxed-with-torn-writes-off)).
-- `SAFE` only when exhaustive; sampled searches never report `SAFE`
-  ([DECISIONS.md#d-06](DECISIONS.md#d-06-compare-world-counts-against-the-exhaustive-threshold-after-pruning-m73)).
-- Refuse unmodelled calls rather than approximate them silently
-  ([DECISIONS.md#d-18](DECISIONS.md#d-18-record-only-successful-calls-and-refuse-unmodelled-calls-loudly)).
-- The model is specified in [docs/MODEL.md](docs/MODEL.md) and checked by a second independent enumerator
-  (entry `D-03` in [DECISIONS.md](DECISIONS.md)).
+- Both enumerators were derived from the same specification (`docs/MODEL.md`), so agreement proves the code matches
+  the specification, not that the specification matches real disks.
+- The strict model is the optimistic ordered-journal model; the relaxed model is the pessimistic one; real
+  filesystems lie between them.
+- A rename between two directories is treated as one atomic group that is forced as a whole if either directory is
+  synced; this can only hide the state of the source name, never the target.
+- Directory durability verdicts are statements about the POSIX model; real Windows has no documented way for a program
+  to flush a directory. The simulator accepts directory descriptors on every platform, so a save function that skips
+  the directory flush on Windows with an `os.name` check will be checked without it there.
+- The tool checks the code you give it; it does not look at your disk.
+- On POSIX (Linux and macOS CI), `python tools/kill_crosscheck.py` cross-checks process-crash worlds against real
+  `SIGKILL` runs; this validates process-crash boundaries only, not power-loss behaviour.
+- How a buffered write is split into operations follows the interpreter's own buffered writer, which changed for a
+  single write of exactly the buffer size in Python 3.13, so a verdict is a statement about your code on the
+  interpreter that ran it; every report prints the Python version.
+
+## Not handled
+
+- Threads and signals.
+- `mmap`.
+- Subprocesses.
+- `sqlite3`.
+- Hard links and symlinks (`os.link` and `os.symlink` raise `UnsupportedCallError`).
+- Permissions, ownership, and timestamps: `os.chmod`, `os.fchmod`, `os.umask`, `os.utime`, `fcntl.flock`, and
+  `fcntl.lockf` run as counted no-ops (never touching content, size, names, or barriers) and are listed on the
+  `accepted:` line of the report; `os.chown`, `os.fchown`, `os.lchown`, and `os.path.getmtime`/`getatime`/`getctime`
+  are refused.
+- Directory renames (refused with `VfsUnsupportedError` naming the operation).
+- Disk-full errors.
+- Crashes during recovery.
+- Direct `io.FileIO` and `io.open_code` are refused by the classification table, every unclassified public callable
+  on `os`, `posix`/`nt`, `io`, and `fcntl` is refused by default, and a lazy `sys.addaudithook` tripwire stops
+  escaped real file writes, renames, removes, mkdirs, rmdirs, truncates, links, chmods, and utimes (recording the
+  error even if caught). Residual: Python emits no audit event for `os.write`, `os.pwrite`, `os.ftruncate`,
+  `os.fsync`, or `os.sync`, so a real descriptor opened before a session started is not guarded.
+- Resource caps: single file size is capped at 64 MiB, total written payload per run at 16 MiB, and recorded calls
+  per run at 100,000; exceeding a cap raises `UnsupportedCallError`.
+- Determinism shims: while a session is active, `time` clocks (`time`, `monotonic`, `perf_counter`,
+  `process_time`, `thread_time`, and `*_ns` plus `clock_gettime*` where present), `random`, `random._urandom`
+  (covering `SystemRandom` and `secrets`), `os.urandom` (covering `uuid.uuid4`), `os.getpid`, and `tempfile` names
+  are seeded deterministically from the session seed; `time.sleep` sleeps for real and advances the shimmed clocks.
+  `uuid.uuid1` and `uuid.getnode` are refused (`use uuid.uuid4 or uuid.uuid5`). Not seeded: `datetime.datetime.now`
+  (implemented in C) and `from time import time` aliases (not swept; use `time.time()`). `from uuid import uuid4`
+  works because `uuid.uuid4` reads `os.urandom` at call time.
+- Observation contract and pruning: `check_saver` collects the paths `load` reads under a read trap and prunes
+  unrelated writes/truncates (`explore(..., observes=None)` disables pruning). Reading a file outside `observes` or
+  a tainted inode expands `observes` and re-explores up to 3 rounds (printing `observation: expanded to include ...`);
+  directory listings read names only and expand nothing. Non-converging dynamic reads exit 2.
+- Wall-clock limits: an internal watchdog thread stops each workload run after 30 seconds and each property's checks
+  after 120 seconds (adjustable via `--timeout SECONDS`; checks get four times that) using
+  `PyThreadState_SetAsyncExc` with `TimeLimitError` (exit 2). Code blocked inside a single C call cannot be
+  interrupted until it returns to Python bytecode.
+- Observation calls: `os.path.exists`, `os.path.isfile`, `os.path.isdir`, `os.path.lexists`, `os.path.islink`,
+  `os.path.getsize`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`, `os.scandir`, `os.walk`, `os.access`, and
+  `os.makedirs` are modelled against the volatile virtual disk; `os.fwalk`, `os.chown`, `os.fchown`, `os.lchown`,
+  `os.readlink`, and `os.path.getmtime`/`getatime`/`getctime` are refused.
+- `pathlib`: `write_text`, `write_bytes`, `read_text`, `read_bytes`, `open`, `rename`, `replace`, `unlink`
+  (including `missing_ok`), `mkdir` (`parents`, `exist_ok`), `exists`, `is_file`, `is_dir`, `iterdir`, `glob`,
+  `rglob`, `resolve(strict=False)`, and `touch` (`exist_ok=True` and `False`) work over the virtual disk.
+- `tempfile`: `mkstemp`, `mkdtemp`, `NamedTemporaryFile` (`delete=True` unlinks on close through patched
+  `os.unlink`; `delete=False` does not), and `gettempdir` work with deterministic names and a lazy durable
+  `<root>/tmp` directory; `TemporaryFile` and `TemporaryDirectory` cleanup (`shutil.rmtree`) are refused by name.
+- `shutil`: `shutil.copy`, `shutil.copy2`, `shutil.copyfile`, and `shutil.move` work over the virtual disk
+  (`os.sendfile` and `os.copy_file_range` answer `ENOSYS` and `os.listxattr` answers `ENOTSUP` so stdlib fallbacks
+  run through `open()`, and on Windows `shutil.copy2` bypasses `_winapi.CopyFile2` to run `copyfile` and
+  `copystat`). `shutil.copytree` and `shutil.rmtree` are refused by name.
+- Refused modules (installed only when already present in `sys.modules` at session start): `subprocess.Popen` (which
+  also stops `subprocess.run`, `call`, `check_call`, and `check_output`), `mmap.mmap`, `sqlite3.connect`,
+  `threading.Thread.start` (except internal threads marked `_blackoutpy_internal = True`), and `asyncio.run`.
+  Residual: a lazy import of one of these modules inside a checked `save` function escapes installation.
+- Save functions that read files other than through the supported intercepted calls (`open`, `io.open`, `os.open`,
+  `os.fdopen`, `os.read`, `os.write`, `os.pread`/`os.pwrite` on POSIX, `os.lseek`, `os.truncate`, `os.ftruncate`,
+  `os.fsync`, `os.fdatasync`, `os.replace`, `os.rename`, `os.unlink`, `os.remove`, `os.mkdir`, `os.rmdir`,
+  `os.makedirs`, `os.stat`, `os.lstat`, `os.fstat`, `os.listdir`, `os.access`, and
+  `os.path.{exists,lexists,isfile,isdir,islink,getsize}`).
+
+## Comparison
+
+The Rust crate powercut 0.1.1 derives the durable set from the fsync calls it observed, offers a process-crash tier
+and a power-cut tier, and lists block-layer fault injection as a non-goal (it points to LazyFS). pytest-powercut
+(read on 12 Dec 2026, not re-checked since) models unsynced directory changes as one strict prefix, in one directory.
+LazyFS, outagefs, ALICE, CrashMonkey and pyfakefs sit at another layer or in another language.
+
+Among the Python-level tools we checked, others observe or derive a single durable state. Blackoutpy enumerates every
+state its model permits, shrinks a failure to its smallest explanation, and checks its own pretend disk against the
+real operating system. It is not the first tool in this space.
+
+What we did not verify: the internals of simloom, outagefs and the commercial tools we did not inspect.
 
 ## Use of AI
 
@@ -279,21 +346,21 @@ agent session, is compared with the production one on thousands of random logs.
 - `blackoutpy/` — the standard-library-only package (model, enumerator, VFS, interception, front door, CLI).
 - `docs/` — the formal specification (`MODEL.md`).
 - `evidence/` — committed outputs generated by tools in `tools/`.
-- `examples/` — the eight example savers (`gallery.py`, JSON savers `S1` to `S5` and append-log savers `S6` to `S8`).
+- `examples/` — `examples/gallery.py` (savers `S1` to `S9`) and `examples/redundant_fsync.py`.
+- `hostile/` — one file per hostile or edge-case input with its expected exit code and message.
 - `tests/` — `unittest` suite covering the model, enumerator, VFS, interception, CLI, conformance, and docs.
 - `tools/` — reference enumerator, differential harnesses, conformance tool, and stdlib-only checker.
 
-## Tests
+## Decisions
 
-<!-- BEGIN conformance-table -->
-| platform | programs | outcomes compared | known divergences | unexpected |
-| --- | --- | --- | --- | --- |
-| `nt` | 5000 | 98271 | 188 | 0 |
-| `posix` | 5000 | 100030 | 0 | 0 |
-<!-- END conformance-table -->
-
-```text
-$ python -m unittest discover -s tests   # exit 0
-```
+- Standard library only: no third-party dependencies ([DECISIONS.md#d-01](DECISIONS.md#d-01-standard-library-only)).
+- Two models bracketing real filesystems, with torn writes off by default
+  ([DECISIONS.md#d-22](DECISIONS.md#d-22-default-to-both-strict-and-relaxed-with-torn-writes-off)).
+- `SAFE` only when exhaustive; sampled searches never report `SAFE`
+  ([DECISIONS.md#d-06](DECISIONS.md#d-06-compare-world-counts-against-the-exhaustive-threshold-after-pruning-m73)).
+- Refuse unmodelled calls rather than approximate them silently
+  ([DECISIONS.md#d-18](DECISIONS.md#d-18-record-only-successful-calls-and-refuse-unmodelled-calls-loudly)).
+- The model is specified in [docs/MODEL.md](docs/MODEL.md) and checked by a second independent enumerator
+  (entry `D-03` in [DECISIONS.md](DECISIONS.md)).
 
 See [JUDGES.md](JUDGES.md) for a five-minute walkthrough.

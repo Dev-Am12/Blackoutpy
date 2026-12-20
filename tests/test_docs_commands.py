@@ -107,6 +107,26 @@ def _to_argv(cmd_text, is_powershell):
     return tokens
 
 
+_REPO_PREFIXES = (
+    "blackoutpy/", "tools/", "examples/", "tests/", "docs/", "hostile/", "evidence/",
+)
+_BACKTICK_RE = re.compile(r"`([^`\n]+)`")
+
+
+def _missing_repo_paths(markdown_text, repo_root=REPO_ROOT):
+    """Return sorted backticked repo-prefixed paths that do not exist under repo_root."""
+    missing = set()
+    for token in _BACKTICK_RE.findall(markdown_text):
+        candidate = token.strip().split(":", 1)[0]
+        if not candidate.startswith(_REPO_PREFIXES):
+            continue
+        if any(ch in candidate for ch in ("*", "<", ">", " ")):
+            continue
+        if not (repo_root / candidate).exists():
+            missing.add(candidate)
+    return sorted(missing)
+
+
 def _run_cmd(argv):
     return subprocess.run(
         argv,
@@ -165,10 +185,17 @@ class DocsCommandsTests(unittest.TestCase):
                         self.assertEqual(expected, 0)
                         continue
                     with self.subTest(doc=path.name, ps=is_ps, cmd=cmd_text):
-                        key = tuple(argv)
-                        if key not in cmd_cache:
-                            cmd_cache[key] = _run_cmd(argv)
-                        proc = cmd_cache[key]
+                        if "--materialize" in argv:
+                            idx = argv.index("--materialize")
+                            with tempfile.TemporaryDirectory() as tmp_mat:
+                                run_argv = list(argv)
+                                run_argv[idx + 1] = str(Path(tmp_mat) / "out")
+                                proc = _run_cmd(run_argv)
+                        else:
+                            key = tuple(argv)
+                            if key not in cmd_cache:
+                                cmd_cache[key] = _run_cmd(argv)
+                            proc = cmd_cache[key]
                         self.assertEqual(
                             proc.returncode,
                             expected,
@@ -228,6 +255,28 @@ class DocsCommandsTests(unittest.TestCase):
         ])
         self.assertEqual(rep.returncode, 1, msg=rep.stderr.decode("utf-8", "replace"))
         self.assertIn(f"replay:     reproduced token {tok[:20]}...", rep.stdout.decode("utf-8", "replace"))
+
+    def test_readme_has_no_stale_not_injected_yet_claim(self):
+        """README.md must not claim fsync failure is 'not injected yet'."""
+        text = README_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("not injected yet", text.lower())
+
+    def test_readme_backticked_repo_paths_exist_and_control(self):
+        """Every backticked repo path in README.md exists; a fake path fails the check."""
+        readme_text = README_PATH.read_text(encoding="utf-8")
+        self.assertEqual(_missing_repo_paths(readme_text), [])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_readme = Path(tmp) / "README.md"
+            fake_readme.write_text(
+                "See `blackoutpy/does_not_exist_xyz.py` for details.\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            self.assertEqual(
+                _missing_repo_paths(fake_readme.read_text(encoding="utf-8")),
+                ["blackoutpy/does_not_exist_xyz.py"],
+            )
 
 
 if __name__ == "__main__":
