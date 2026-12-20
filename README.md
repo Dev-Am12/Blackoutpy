@@ -99,6 +99,8 @@ Verdicts:
   to flush a directory. The simulator accepts directory descriptors on every platform, so a save function that skips
   the directory flush on Windows with an `os.name` check will be checked without it there.
 - The tool checks the code you give it; it does not look at your disk.
+- On POSIX (Linux and macOS CI), `python tools/kill_crosscheck.py` cross-checks process-crash worlds against real
+  `SIGKILL` runs; this validates process-crash boundaries only, not power-loss behaviour.
 - How a buffered write is split into operations follows the interpreter's own buffered writer, which changed for a
   single write of exactly the buffer size in Python 3.13, so a verdict is a statement about your code on the
   interpreter that ran it; every report prints the Python version.

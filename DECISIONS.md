@@ -525,3 +525,13 @@ Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks wh
   - Using the default seed during `replay`: rejected because savers using `uuid4`, `time`, or `random` would fail the fingerprint check for the wrong reason.
   - Duplicating failure-block formatting inside `replay.py`: rejected because sharing `format_failure_block()` guarantees byte-identical reproduction.
 - **Consequences:** Tokens from `check` (including non-default `--seed` and `uuid4`/`time` savers) replay byte-identically under CLI, API, subprocess, and `cp1252`; corrupt, stale, and no-longer-failing tokens exit `2` with their exact messages and no tracebacks.
+
+## D-57: POSIX real-SIGKILL cross-check tool using a RawIOBase wrapper and unbuffered pipe handshake
+
+- **Decision:** Add `tools/kill_crosscheck.py` (POSIX only; exits `2` on Windows) covering `S1` to `S8` from `examples/gallery.py`. In the child process, wrap `builtins.open`/`io.open` with a minimal real-fd `_RealRaw(io.RawIOBase)` under C `BufferedWriter`/`BufferedReader` (`VIRTUAL_BUFFER_SIZE`), plus `os.fsync`, `os.fdatasync` (when present), `os.replace`, `os.rename`, `os.unlink`, `os.remove`, `os.mkdir`, `os.rmdir`, and `ack`, pausing via unbuffered `os.write(1, "at k\n")` / blocking `os.read(0, 1)` right before operation `k`. The parent uses `select.select` with `20`-second handshake and exit timeouts, sends `signal.SIGKILL`, reaps the child, reads the real directory state relative to `os.path.realpath(tempfile.mkdtemp(...))` (safe for macOS `/var` symlinks), and compares it with the simulated all-persisted world at `k`. For `k == len(calls)`, the child runs to completion and reports its recorded op-kind sequence for comparison against the simulation. Add a CI step gated by `if: runner.os != 'Windows'` with `timeout-minutes: 2`.
+- **Context:** V6 requires proving that process-crash worlds match real `SIGKILL` outcomes at every operation boundary; CPython's `builtins.open` uses C `io.FileIO` directly and bypasses Python `os.open`/`os.write`, so wrapping `open` with a real-fd `RawIOBase` is required to pause cleanly before `create`, `truncate`, and `write`.
+- **Alternatives rejected:**
+  - Relying on `ptrace` or `/proc`: rejected as Linux-only and unavailable on macOS.
+  - Patching only `os.open`/`os.write`: rejected because `builtins.open` bypasses them in C.
+  - Leaving `tempfile.mkdtemp()` unresolved: rejected because macOS resolves `/var` to `/private/var`.
+- **Consequences:** CI verifies all eight gallery savers against real `SIGKILL` runs on Linux and macOS (validating process-crash boundaries only, not power loss); Windows cleanly skips the POSIX test and exits `2` if invoked directly.
