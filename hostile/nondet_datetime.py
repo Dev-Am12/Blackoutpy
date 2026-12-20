@@ -9,7 +9,7 @@ import time
 
 
 def save(path, value):
-    time.sleep(0.01)
+    time.sleep(0.05)
     side = os.path.join(os.path.dirname(path), "ts.txt")
     with open(side, "wb") as tf:
         tf.write(datetime.datetime.now().isoformat().encode("utf-8"))

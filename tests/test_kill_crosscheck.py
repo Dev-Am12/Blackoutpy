@@ -49,8 +49,8 @@ class KillCrosscheckTests(unittest.TestCase):
         self.assertIn("S5  boundaries", message)
         self.assertIn("match", message)
 
-        # Known-bad control: drop one operation from the simulated image -> must report mismatch.
-        bad_ok, bad_msg = kill_crosscheck.crosscheck_saver("S5", _drop_last_sim_op=True)
+        # Known-bad control: a stale simulated image for the finished run -> must report mismatch.
+        bad_ok, bad_msg = kill_crosscheck.crosscheck_saver("S5", _stale_final_image=True)
         self.assertFalse(bad_ok, msg="control failed: dropped op still matched")
         self.assertIn("MISMATCH", bad_msg)
 

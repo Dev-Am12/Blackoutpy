@@ -388,7 +388,7 @@ def _run_boundary(sid, spec, k, sim_kinds):
             shutil.rmtree(real_root, ignore_errors=True)
 
 
-def crosscheck_saver(sid, *, _drop_last_sim_op=False):
+def crosscheck_saver(sid, *, _stale_final_image=False):
     """Run SIGKILL handshake across every boundary of sid; return (ok, report_line)."""
     spec = _saver_spec(sid)
     recorded = _record_simulated(sid)
@@ -403,7 +403,8 @@ def crosscheck_saver(sid, *, _drop_last_sim_op=False):
             if not ok:
                 return False, f"{sid}  boundary {k}  MISMATCH {err}"
             real_img = read_real_image(real_root, observes)
-            sim_k = max(0, k - 1) if (_drop_last_sim_op and k == len(sim_kinds)) else k
+            # Control only: compare the finished run with the image before any operation.
+            sim_k = 0 if (_stale_final_image and k == len(sim_kinds)) else k
             sim_img = simulated_volatile_image(log, sim_k, observes)
             if real_img != sim_img:
                 return (

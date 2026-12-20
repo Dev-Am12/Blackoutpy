@@ -130,6 +130,7 @@ class DeterminismShimsTests(unittest.TestCase):
         import datetime
 
         def dt_work(root):
+            time.sleep(0.05)  # longer than the 15.6 ms Windows clock tick, so two runs differ
             with open(os.path.join(root, "d", "f"), "wb") as fh:
                 fh.write(datetime.datetime.now().isoformat().encode("utf-8"))
 
