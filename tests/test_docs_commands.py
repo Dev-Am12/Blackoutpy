@@ -15,6 +15,51 @@ JUDGES_PATH = REPO_ROOT / "JUDGES.md"
 
 _FORBIDDEN_SUBSTRINGS = ("PLAN.md", "CONTEXT_PACK.md", "STARTER_PROMPTS.md", "Draft 3")
 _CMD_RE = re.compile(r"^\$ (.+?)\s+# exit (\d+)$")
+_DECISION_REF_RE = re.compile(r"\b[Dd]-(\d{2})\b")
+
+
+def _decision_headings(decisions_path=REPO_ROOT / "DECISIONS.md"):
+    """Return set of normalized decision ids (e.g. 'D-01') with headings in DECISIONS.md."""
+    text = Path(decisions_path).read_text(encoding="utf-8")
+    return {f"D-{m.group(1)}" for m in re.finditer(r"(?m)^## D-(\d{2}):", text)}
+
+
+def _missing_decision_refs(markdown_text, valid_ids):
+    """Return sorted D-NN references in markdown_text missing from valid_ids."""
+    found = {f"D-{m.group(1)}" for m in _DECISION_REF_RE.finditer(markdown_text)}
+    return sorted(found - valid_ids)
+
+
+def _check_doc_command_line(line, is_ps, cmd_cache):
+    """Run one '$ ... # exit N' line and return (ran, mismatch_msg_or_None)."""
+    match = _CMD_RE.match(line)
+    if not match:
+        return False, None
+    cmd_text, expected_str = match.group(1), match.group(2)
+    expected = int(expected_str)
+    argv = _to_argv(cmd_text, is_ps)
+    if argv[1:4] == ["-m", "unittest", "discover"]:
+        if expected != 0:
+            return True, f"expected exit 0 for unittest line, got {expected}"
+        return True, None
+    if "--materialize" in argv:
+        idx = argv.index("--materialize")
+        with tempfile.TemporaryDirectory() as tmp_mat:
+            run_argv = list(argv)
+            run_argv[idx + 1] = str(Path(tmp_mat) / "out")
+            proc = _run_cmd(run_argv)
+    else:
+        key = tuple(argv)
+        if key not in cmd_cache:
+            cmd_cache[key] = _run_cmd(argv)
+        proc = cmd_cache[key]
+    if proc.returncode != expected:
+        return True, (
+            f"expected exit {expected}, got {proc.returncode} for {cmd_text!r}\n"
+            f"stdout: {proc.stdout.decode('utf-8', 'replace')}\n"
+            f"stderr: {proc.stderr.decode('utf-8', 'replace')}"
+        )
+    return True, None
 
 _POWERSHELL_EQUIVALENTS = {
     "python -m blackoutpy demo": ["-m", "blackoutpy", "demo"],
@@ -177,35 +222,15 @@ class DocsCommandsTests(unittest.TestCase):
                     match = _CMD_RE.match(line)
                     if not match:
                         continue
-                    cmd_text, expected_str = match.group(1), match.group(2)
-                    expected = int(expected_str)
+                    cmd_text = match.group(1)
                     argv = _to_argv(cmd_text, is_ps)
                     if argv[1:4] == ["-m", "unittest", "discover"]:
                         seen_unittest = True
-                        self.assertEqual(expected, 0)
-                        continue
                     with self.subTest(doc=path.name, ps=is_ps, cmd=cmd_text):
-                        if "--materialize" in argv:
-                            idx = argv.index("--materialize")
-                            with tempfile.TemporaryDirectory() as tmp_mat:
-                                run_argv = list(argv)
-                                run_argv[idx + 1] = str(Path(tmp_mat) / "out")
-                                proc = _run_cmd(run_argv)
-                        else:
-                            key = tuple(argv)
-                            if key not in cmd_cache:
-                                cmd_cache[key] = _run_cmd(argv)
-                            proc = cmd_cache[key]
-                        self.assertEqual(
-                            proc.returncode,
-                            expected,
-                            msg=(
-                                f"expected exit {expected}, got {proc.returncode}\n"
-                                f"stdout: {proc.stdout.decode('utf-8', 'replace')}\n"
-                                f"stderr: {proc.stderr.decode('utf-8', 'replace')}"
-                            ),
-                        )
-                        ran_count += 1
+                        _ran, mismatch = _check_doc_command_line(line, is_ps, cmd_cache)
+                        self.assertIsNone(mismatch, msg=mismatch or "")
+                        if argv[1:4] != ["-m", "unittest", "discover"]:
+                            ran_count += 1
         self.assertTrue(seen_unittest, msg="expected python -m unittest discover -s tests line")
         self.assertGreaterEqual(ran_count, 5)
 
@@ -277,6 +302,48 @@ class DocsCommandsTests(unittest.TestCase):
                 _missing_repo_paths(fake_readme.read_text(encoding="utf-8")),
                 ["blackoutpy/does_not_exist_xyz.py"],
             )
+
+    def test_judges_wrong_exit_code_control_and_innovation_commands(self):
+        """JUDGES.md lists --barriers, --fsync-fail, and --torn; a wrong exit number fails."""
+        judges_text = JUDGES_PATH.read_text(encoding="utf-8")
+        for flag in ("--barriers", "--fsync-fail each", "--torn"):
+            self.assertIn(flag, judges_text)
+        lines = judges_text.splitlines()
+        self.assertLess(len(lines), 90, msg=f"JUDGES.md has {len(lines)} lines (must be < 90)")
+        too_long = [
+            (i + 1, len(ln)) for i, ln in enumerate(lines) if len(ln) >= 120
+        ]
+        self.assertEqual(too_long, [], msg=f"JUDGES.md lines >= 120 chars: {too_long}")
+        tampered = judges_text.replace(
+            "$ python -m blackoutpy demo   # exit 0",
+            "$ python -m blackoutpy demo   # exit 2",
+            1,
+        )
+        self.assertNotEqual(tampered, judges_text)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_p = Path(tmp) / "JUDGES.md"
+            copy_p.write_text(tampered, encoding="utf-8", newline="\n")
+            mismatch = None
+            for context, info, block_lines in _parse_blocks(copy_p.read_text(encoding="utf-8")):
+                if info != "text" or "powershell" in context:
+                    continue
+                for line in block_lines:
+                    if "demo   # exit 2" in line:
+                        _ran, mismatch = _check_doc_command_line(line, False, {})
+                        break
+                if mismatch is not None:
+                    break
+            self.assertIsNotNone(mismatch)
+            self.assertIn("expected exit 2, got 0", mismatch)
+
+    def test_all_decision_links_resolve_in_decisions_md(self):
+        """Every D-NN reference in README.md and JUDGES.md resolves to a heading in DECISIONS.md."""
+        valid = _decision_headings()
+        for path in (README_PATH, JUDGES_PATH):
+            with self.subTest(doc=path.name):
+                self.assertEqual(_missing_decision_refs(path.read_text(encoding="utf-8"), valid), [])
+        # Control: nonexistent D-99 fails.
+        self.assertEqual(_missing_decision_refs("See [DECISIONS.md#d-99](DECISIONS.md#d-99)", valid), ["D-99"])
 
 
 if __name__ == "__main__":

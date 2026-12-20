@@ -46,22 +46,37 @@ Replay a `bp1.` token printed by `check` (same arguments after the token; exits 
 python -m blackoutpy replay <token> examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}'
 ```
 
-## What you should see
+More features (barriers, failed fsync, torn writes; none writes a folder):
 
-- `demo` prints the five-row verdict table (`S1` through `S5`), the full failing timeline for `S1`, and a usage hint.
-- `corpus` compares `S1` through `S9` against `tests/golden_verdicts.json` (with torn off and on; `S9` runs with
-  `fsync_fail=1`) and ends with `corpus: 9 of 9 match the golden verdicts`.
-- `check` on `s1_save` prints `ATOMICITY   UNSAFE`, `DURABILITY  UNSAFE`, failing timelines, and replay tokens.
-- `check` on `s5_save` prints `ATOMICITY   SAFE` and `DURABILITY  SAFE` with exit code `0`.
-- `unittest` runs the quick-tier test suite (including doc commands, conformance controls, and golden verdicts).
+```text
+$ python -m blackoutpy check examples/gallery.py:s5_save load --old '{"a": 1}' --new '{"a": 2}' --barriers  # exit 0
+$ python -m blackoutpy check examples/gallery.py:s5_save load --old 1 --new 2 --fsync-fail each  # exit 0
+$ python -m blackoutpy check examples/gallery.py:s3_save load --old '{"a": 1}' --new '{"a": 2}' --torn  # exit 1
+```
+
+Pass `--materialize DIR` to `check` to write each failing world's tree and `TIMELINE.txt` to a new or empty folder.
+
+## Verdicts and output
+
+- `demo` prints S1-S5; `corpus` matches S1-S9 (`corpus: 9 of 9 match the golden verdicts`); `s1_save` exits `1`.
+- `SAFE`: every crash point passed exhaustively under both strict and relaxed models.
+- `DEPENDS ON FILESYSTEM`: passed strict, failed relaxed (or strict-torn vs relaxed-torn when `--torn` is set).
+- `UNSAFE`: failed even under strict; reports the earliest failing timeline and a `bp1.` replay token.
+- `NO FAILURE FOUND in N sampled worlds (not a proof)`: sampled search found no failure; never labelled `SAFE`.
+
+## Platform notes
+
+- **Windows:** POSIX dir-sync model; NTFS divergences are listed in `evidence/conformance_full_nt.json`.
+- **macOS:** BSD flags and `_fcopyfile` paths are handled; `tools/kill_crosscheck.py` runs in CI.
+- **Linux:** POSIX conformance is in `evidence/conformance_full_posix.json`; `tools/kill_crosscheck.py` runs in CI.
 
 ## Where to look in the code
 
 - `docs/MODEL.md` — authoritative specification of micro-operations, barriers, worlds, pruning, and verdicts.
-- `blackoutpy/model.py` and `blackoutpy/worlds.py` — operation-log validation, micro-operations, and world generation.
-- `blackoutpy/enumerate.py` — crash-point enumeration, exhaustive vs sampled labeling, and observation pruning.
-- `blackoutpy/vfs.py`, `blackoutpy/fds.py`, `blackoutpy/rawio.py`, and `blackoutpy/patch.py` — virtual disk and I/O
-  interception.
+- `blackoutpy/model.py`, `blackoutpy/worlds.py`, `blackoutpy/enumerate.py` — rules, worlds, enumeration, and pruning.
+- `blackoutpy/vfs.py`, `blackoutpy/fds.py`, `blackoutpy/rawio.py`, `blackoutpy/patch.py` — virtual disk and I/O layer.
+- `blackoutpy/barriers.py`, `blackoutpy/faults.py`, `blackoutpy/replay.py`, `blackoutpy/shrink.py` — analysis tools.
+- `blackoutpy/sweep.py`, `blackoutpy/session.py`, `blackoutpy/tripwire.py` — alias sweep, session, and tripwire.
 - `tools/diff_reference.py` and `tools/conformance.py` — independent enumerator diff and real-OS conformance checks.
 
 ## What is not claimed
