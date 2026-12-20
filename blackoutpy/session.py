@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from blackoutpy import patch, sweep, tempdir, tripwire
+from blackoutpy import determinism, patch, sweep, tempdir, tripwire
 from blackoutpy.errors import (
     BlackoutpyError,
     NondeterminismError,
@@ -59,7 +59,10 @@ def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED, funcs=()
     global _CURRENT_VFS
     fds = FakeFds(vfs)
     accepted = {}
-    saved = patch.install(vfs, fds, root=root, accepted=accepted)
+    det = determinism.install(seed=seed)
+    saved = patch.install(
+        vfs, fds, root=root, accepted=accepted, urandom_fn=det.urandom, getpid_fn=det.getpid
+    )
     saved_temp = tempdir.install(vfs, root=root, seed=seed)
     _keep_patch_rmtree(saved, saved_temp)
     registry = sweep.build_registry(saved, saved_temp)
@@ -80,15 +83,21 @@ def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED, funcs=()
         sweep.restore(saved_sweep)
         tempdir.restore(saved_temp)
         patch.restore(saved)
+        determinism.restore(det)
 
 
-def _execute_once(workload, dirs, files, root, funcs=(), timeout=DEFAULT_WORKLOAD_TIMEOUT):
+def _execute_once(
+    workload, dirs, files, root, funcs=(), timeout=DEFAULT_WORKLOAD_TIMEOUT, seed=tempdir.DEFAULT_TEMPDIR_SEED
+):
     vfs = Vfs(dirs=dirs, files=files)
     accepted = {}
     fds = FakeFds(vfs)
     all_funcs = (workload, *funcs)
-    saved = patch.install(vfs, fds, root=root, accepted=accepted)
-    saved_temp = tempdir.install(vfs, root=root)
+    det = determinism.install(seed=seed)
+    saved = patch.install(
+        vfs, fds, root=root, accepted=accepted, urandom_fn=det.urandom, getpid_fn=det.getpid
+    )
+    saved_temp = tempdir.install(vfs, root=root, seed=seed)
     _keep_patch_rmtree(saved, saved_temp)
     registry = sweep.build_registry(saved, saved_temp)
     saved_sweep = sweep.install_stdlib(registry) + sweep.install(all_funcs, registry)
@@ -119,11 +128,19 @@ def _execute_once(workload, dirs, files, root, funcs=(), timeout=DEFAULT_WORKLOA
         sweep.restore(saved_sweep)
         tempdir.restore(saved_temp)
         patch.restore(saved)
+        determinism.restore(det)
     return vfs, accepted
 
 
 def run_recorded(
-    workload, *, dirs=(), files=None, root=VIRTUAL_ROOT, funcs=(), timeout=DEFAULT_WORKLOAD_TIMEOUT
+    workload,
+    *,
+    dirs=(),
+    files=None,
+    root=VIRTUAL_ROOT,
+    funcs=(),
+    timeout=DEFAULT_WORKLOAD_TIMEOUT,
+    seed=tempdir.DEFAULT_TEMPDIR_SEED,
 ):
     """Run workload twice on fresh Vfs instances, checking sanity and determinism."""
     resolved_timeout = None if timeout is None else validate_timeout(timeout)
@@ -131,17 +148,23 @@ def run_recorded(
         raise BlackoutpyError(
             f"virtual root {root!r} already exists on the real disk; choose a nonexistent path"
         )
-    vfs1, accepted1 = _execute_once(workload, dirs, files, root, funcs=funcs, timeout=resolved_timeout)
+    vfs1, accepted1 = _execute_once(
+        workload, dirs, files, root, funcs=funcs, timeout=resolved_timeout, seed=seed
+    )
     log1 = vfs1.oplog()
     if not any(call["call"] not in _NON_MUTATING_CALLS for call in log1["calls"]):
         raise WorkloadError("the workload made no file change under the virtual root")
 
-    vfs2, _ = _execute_once(workload, dirs, files, root, funcs=funcs, timeout=resolved_timeout)
+    vfs2, _ = _execute_once(
+        workload, dirs, files, root, funcs=funcs, timeout=resolved_timeout, seed=seed
+    )
     log2 = vfs2.oplog()
     if json.dumps(log1, sort_keys=True) != json.dumps(log2, sort_keys=True):
         raise NondeterminismError(
             "workload produced different operation logs on two runs; "
-            "remove hidden state or randomness"
+            "remove hidden state or randomness (module-level counters or caches can persist "
+            "between runs; time-dependent values from datetime are not seeded; pass the value "
+            "in as an argument)"
         )
     return RecordedRun(
         oplog=log1,

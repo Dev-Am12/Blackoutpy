@@ -11,9 +11,9 @@ CLASS_REFUSED = "REFUSED"
 
 _OS_MODELLED = (
     "access", "close", "fdatasync", "fdopen", "fstat", "fsync", "ftruncate",
-    "listdir", "lseek", "lstat", "makedirs", "mkdir", "open", "pread",
+    "getpid", "listdir", "lseek", "lstat", "makedirs", "mkdir", "open", "pread",
     "pwrite", "read", "remove", "rename", "replace", "rmdir", "scandir",
-    "stat", "truncate", "unlink", "walk", "write",
+    "stat", "truncate", "unlink", "urandom", "walk", "write",
 )
 
 # Honest ENOSYS/ENOTSUP stubs so stdlib fast-copy/xattr fallbacks run through open().
@@ -25,9 +25,9 @@ _OS_PURE = (
     "DirEntry", "GenericAlias", "Mapping", "MutableMapping", "PathLike",
     "cpu_count", "device_encoding", "error", "fsdecode", "fsencode", "fspath",
     "get_exec_path", "get_terminal_size", "getcwd", "getcwdb", "getenv",
-    "getenvb", "getlogin", "getpid", "getppid", "isatty", "process_cpu_count",
+    "getenvb", "getlogin", "getppid", "isatty", "process_cpu_count",
     "sched_param", "stat_result", "statvfs_result", "strerror", "terminal_size",
-    "reload_environ", "times", "times_result", "uname_result", "urandom",
+    "reload_environ", "times", "times_result", "uname_result",
     "waitstatus_to_exitcode",
 )
 
@@ -172,6 +172,14 @@ MODULE_REFUSALS = {
     "asyncio.run": (
         "is not supported inside a checked save (async event loops are not modelled): "
         "call synchronous file-saving code directly"
+    ),
+    "uuid.uuid1": (
+        "is not supported inside a checked save (reads host clock or hardware address): "
+        "use uuid.uuid4 or uuid.uuid5"
+    ),
+    "uuid.getnode": (
+        "is not supported inside a checked save (reads host hardware address): "
+        "use uuid.uuid4 or uuid.uuid5"
     ),
 }
 

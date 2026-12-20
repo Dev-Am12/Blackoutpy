@@ -338,7 +338,7 @@ for _dotted, _detail in REFUSED.items():
         _REFUSED_STUBS[_dotted] = _make_refused(_dotted, _detail)
 
 
-def _build_replacements(vfs, fds, root, orig, accepted):
+def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_fn=None):
     def _open_impl(
         file,
         mode="r",
@@ -542,6 +542,10 @@ def _build_replacements(vfs, fds, root, orig, accepted):
         replacements["os.pread"] = _os_pread
     if "os.pwrite" in orig:
         replacements["os.pwrite"] = _os_pwrite
+    if urandom_fn is not None and _exists_attr("os.urandom"):
+        replacements["os.urandom"] = urandom_fn
+    if getpid_fn is not None and _exists_attr("os.getpid"):
+        replacements["os.getpid"] = getpid_fn
     for name in ("os.sendfile", "os.copy_file_range"):
         if _exists_attr(name):
             replacements[name] = _enosys
@@ -593,7 +597,7 @@ _PATCHED_TARGETS = tuple(
 _TARGET_CACHE = {name: (parent, attr) for name, parent, attr in _PATCHED_TARGETS}
 
 
-def install(vfs, fds, root=DEFAULT_ROOT, accepted=None):
+def install(vfs, fds, root=DEFAULT_ROOT, accepted=None, *, urandom_fn=None, getpid_fn=None):
     """Install interception replacements and return saved original callables."""
     global _ACTIVE
     if _ACTIVE:
@@ -603,7 +607,9 @@ def install(vfs, fds, root=DEFAULT_ROOT, accepted=None):
     accepted_counts = {} if accepted is None else accepted
     # Snapshot originals for PATCHED_NAMES first so modelled wrappers see real functions.
     orig_base = {name: getattr(parent, attr) for name, parent, attr in _PATCHED_TARGETS}
-    replacements = _build_replacements(vfs, fds, root, orig_base, accepted_counts)
+    replacements = _build_replacements(
+        vfs, fds, root, orig_base, accepted_counts, urandom_fn=urandom_fn, getpid_fn=getpid_fn
+    )
     saved = {}
     for name, func in replacements.items():
         target = _TARGET_CACHE.get(name)

@@ -117,6 +117,13 @@ Verdicts:
   `os.fsync`, or `os.sync`, so a real descriptor opened before a session started is not guarded.
 - Resource caps: single file size is capped at 64 MiB, total written payload per run at 16 MiB, and recorded calls
   per run at 100,000; exceeding a cap raises `UnsupportedCallError`.
+- Determinism shims: while a session is active, `time` clocks (`time`, `monotonic`, `perf_counter`,
+  `process_time`, `thread_time`, and `*_ns` plus `clock_gettime*` where present), `random`, `random._urandom`
+  (covering `SystemRandom` and `secrets`), `os.urandom` (covering `uuid.uuid4`), `os.getpid`, and `tempfile` names
+  are seeded deterministically from the session seed; `time.sleep` sleeps for real and advances the shimmed clocks.
+  `uuid.uuid1` and `uuid.getnode` are refused (`use uuid.uuid4 or uuid.uuid5`). Not seeded: `datetime.datetime.now`
+  (implemented in C) and `from time import time` aliases (not swept; use `time.time()`). `from uuid import uuid4`
+  works because `uuid.uuid4` reads `os.urandom` at call time.
 - Wall-clock limits: an internal watchdog thread stops each workload run after 30 seconds and each property's checks
   after 120 seconds (adjustable via `--timeout SECONDS`; checks get four times that) using
   `PyThreadState_SetAsyncExc` with `TimeLimitError` (exit 2). Code blocked inside a single C call cannot be
@@ -159,6 +166,8 @@ Generated from `hostile/` by `python tools/gen_readme_tables.py --write` (`--che
 | `ack_twice_same_token.py` | ack called twice with same token | 0 | `ATOMICITY   SAFE` |
 | `alias_import_save.py` | from os import fsync, replace | 0 | `ATOMICITY   SAFE` |
 | `attr_import_save.py` | attribute-style os.fsync/os.replace twin | 0 | `ATOMICITY   SAFE` |
+| `det_time_twin.py` | det time twin | 0 | `ATOMICITY   SAFE` |
+| `det_uuid4_twin.py` | det uuid4 twin | 0 | `ATOMICITY   SAFE` |
 | `dotdot_escape.py` | .. escape past virtual root | 2 | `outside the virtual root` |
 | `double_close.py` | double close caught as OSError | 0 | `ATOMICITY   SAFE` |
 | `endless_loop_load.py` | endless loop in load stopped by watchdog | 2 | `ran longer than` |
@@ -171,6 +180,7 @@ Generated from `hostile/` by `python tools/gen_readme_tables.py --write` (`--che
 | `mod_sync_twin.py` | synchronous single-thread safe save twin | 0 | `ATOMICITY   SAFE` |
 | `mod_threading.py` | threading.Thread.start refused by name | 2 | `threading.Thread.start` |
 | `no_file_ops.py` | workload making no file change | 2 | `made no file change` |
+| `nondet_datetime.py` | nondet datetime | 2 | `datetime` |
 | `os_error_exclusive_exists.py` | mode x on existing file caught | 0 | `ATOMICITY   SAFE` |
 | `os_error_missing_file.py` | missing file open caught | 0 | `ATOMICITY   SAFE` |
 | `os_error_open_dir.py` | open directory for write caught | 0 | `ATOMICITY   SAFE` |
@@ -180,6 +190,7 @@ Generated from `hostile/` by `python tools/gen_readme_tables.py --write` (`--che
 | `refused_os_sync.py` | os.sync refused by name (POSIX) | 2 | `os.sync` |
 | `refused_rmtree.py` | shutil.rmtree refused by name | 2 | `shutil.rmtree` |
 | `refused_symlink.py` | os.symlink refused by name | 2 | `os.symlink` |
+| `refused_uuid1.py` | refused uuid1 | 2 | `uuid.uuid1` |
 | `relative_path_outside.py` | relative write outside virtual root | 2 | `outside the virtual root` |
 | `slow_load.py` | load sleeping past checks timeout | 2 | `ran longer than` |
 | `ten_thousand_one_byte_writes.py` | ten thousand 1-byte buffered writes | 0 | `ATOMICITY   SAFE` |
