@@ -1,0 +1,9352 @@
+{
+  "excluded_steps": 7698,
+  "known_divergences": {
+    "win_os_fsync_on_rdonly": 65,
+    "win_os_ftruncate_same_size_on_rdonly": 7,
+    "win_os_read_zero_on_wronly": 76,
+    "win_os_write_empty_on_rdonly": 18,
+    "win_rename_file_onto_dir": 6,
+    "win_replace_file_onto_dir": 7,
+    "win_scandir_cached_stat_size": 22
+  },
+  "known_divergences_hit": [
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          null
+        ],
+        "sim": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "step": {
+          "fd": 0,
+          "length": 0,
+          "op": "os_ftruncate"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_ftruncate_same_size_on_rdonly",
+      "original_length": 16,
+      "program_index": 18,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "w+b",
+          "op": "open",
+          "path": "a",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "length": 0,
+          "op": "os_ftruncate"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 2,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 23,
+      "program_index": 30,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "a",
+          "op": "open",
+          "path": "c",
+          "slot": 3
+        },
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 2,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 35,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "a",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "a",
+              false,
+              true,
+              64
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 15,
+      "program_index": 95,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_EXCL"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "data": {
+            "hex": "393fcba4f2c5c7a2b0872455b4c2eb85893682401a58a41a608f6102ab54e15e8a76c43a3a26ded6009ef17b3beb4b7aeebb95eeff0f82a85134e9234a74e80e"
+          },
+          "fd": 0,
+          "op": "os_write"
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "FileExistsError",
+          17
+        ],
+        "sim": [
+          "error",
+          "IsADirectoryError",
+          21
+        ],
+        "step": {
+          "dst": "d",
+          "op": "rename",
+          "src": "c"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_rename_file_onto_dir",
+      "original_length": 21,
+      "program_index": 96,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "op": "os_close"
+        },
+        {
+          "dst": "d",
+          "op": "rename",
+          "src": "c"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 14,
+      "program_index": 97,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 5,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 21,
+      "program_index": 117,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "wb",
+          "op": "open",
+          "path": "a",
+          "slot": 1
+        },
+        {
+          "fd": 5,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 5,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 15,
+      "program_index": 127,
+      "shrunk_program": [
+        {
+          "buffering": 0,
+          "mode": "ab",
+          "op": "open",
+          "path": "b",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "FileExistsError",
+          17
+        ],
+        "sim": [
+          "error",
+          "IsADirectoryError",
+          21
+        ],
+        "step": {
+          "dst": "d",
+          "op": "rename",
+          "src": "c"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_rename_file_onto_dir",
+      "original_length": 16,
+      "program_index": 136,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_EXCL"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "op": "os_close"
+        },
+        {
+          "dst": "d",
+          "op": "rename",
+          "src": "c"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 21,
+      "program_index": 145,
+      "shrunk_program": [
+        {
+          "buffering": 0,
+          "mode": "ab",
+          "op": "open",
+          "path": "b",
+          "slot": 1
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "FileExistsError",
+          17
+        ],
+        "sim": [
+          "error",
+          "IsADirectoryError",
+          21
+        ],
+        "step": {
+          "dst": "d",
+          "op": "rename",
+          "src": "d/x"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_rename_file_onto_dir",
+      "original_length": 17,
+      "program_index": 150,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_EXCL"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 0,
+          "op": "os_close"
+        },
+        {
+          "dst": "d",
+          "op": "rename",
+          "src": "d/x"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 21,
+      "program_index": 188,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 16,
+      "program_index": 194,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 3
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 15,
+      "program_index": 301,
+      "shrunk_program": [
+        {
+          "exist_ok": true,
+          "op": "makedirs",
+          "path": "e/sub"
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_EXCL"
+          ],
+          "op": "os_open",
+          "path": "e/z"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "e/z"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 19,
+      "program_index": 311,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "w",
+          "op": "open",
+          "path": "a",
+          "slot": 0
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 0,
+          "op": "os_write"
+        },
+        "step_index": 3
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 20,
+      "program_index": 327,
+      "shrunk_program": [
+        {
+          "op": "mkdir",
+          "path": "e"
+        },
+        {
+          "buffering": 7,
+          "mode": "wb",
+          "op": "open",
+          "path": "e/z",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "e/z"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 0,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 18,
+      "program_index": 365,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "w+",
+          "op": "open",
+          "path": "d/y",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 2,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 17,
+      "program_index": 379,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 2,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 18,
+      "program_index": 411,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 24,
+      "program_index": 431,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 15,
+      "program_index": 462,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 22,
+      "program_index": 482,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "a",
+          "op": "open",
+          "path": "a",
+          "slot": 1
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "sim": [
+          "error",
+          "IsADirectoryError",
+          21
+        ],
+        "step": {
+          "dst": "d",
+          "op": "replace",
+          "src": "c"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_replace_file_onto_dir",
+      "original_length": 19,
+      "program_index": 506,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "a+b",
+          "op": "open",
+          "path": "c",
+          "slot": 0
+        },
+        {
+          "op": "close",
+          "slot": 0
+        },
+        {
+          "dst": "d",
+          "op": "replace",
+          "src": "c"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 2,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 17,
+      "program_index": 510,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 2,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 2,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 22,
+      "program_index": 536,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "w+",
+          "op": "open",
+          "path": "d/y",
+          "slot": 2
+        },
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 2,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          null
+        ],
+        "sim": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "step": {
+          "fd": 1,
+          "length": 0,
+          "op": "os_ftruncate"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_ftruncate_same_size_on_rdonly",
+      "original_length": 20,
+      "program_index": 559,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 1,
+          "length": 0,
+          "op": "os_ftruncate"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 608,
+      "shrunk_program": [
+        {
+          "fd": 3,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "sim": [
+          "error",
+          "IsADirectoryError",
+          21
+        ],
+        "step": {
+          "dst": "d",
+          "op": "replace",
+          "src": "a"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_replace_file_onto_dir",
+      "original_length": 22,
+      "program_index": 657,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 1,
+          "op": "os_close"
+        },
+        {
+          "dst": "d",
+          "op": "replace",
+          "src": "a"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              8
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 16,
+      "program_index": 686,
+      "shrunk_program": [
+        {
+          "buffering": 0,
+          "mode": "w+b",
+          "op": "open",
+          "path": "c",
+          "slot": 1
+        },
+        {
+          "data": {
+            "hex": "9fdf32d06e7ac969"
+          },
+          "op": "write",
+          "slot": 1
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 697,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 16,
+      "program_index": 728,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "wb",
+          "op": "open",
+          "path": "b",
+          "slot": 1
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 14,
+      "program_index": 731,
+      "shrunk_program": [
+        {
+          "buffering": 0,
+          "mode": "wb",
+          "op": "open",
+          "path": "d/y",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 15,
+      "program_index": 804,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 819,
+      "shrunk_program": [
+        {
+          "fd": 3,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 24,
+      "program_index": 880,
+      "shrunk_program": [
+        {
+          "fd": 3,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 24,
+      "program_index": 902,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "xb",
+          "op": "open",
+          "path": "c",
+          "slot": 1
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 19,
+      "program_index": 904,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 16,
+      "program_index": 905,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 0,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 17,
+      "program_index": 941,
+      "shrunk_program": [
+        {
+          "buffering": 0,
+          "mode": "xb",
+          "op": "open",
+          "path": "d/y",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 0,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              512
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 22,
+      "program_index": 969,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "data": {
+            "hex": "70681185bfce668663f5aa137978b9604b13a39d217ddcb8acc56a47c28ac8b1400dc105a9d5911b66511f2d30b3b57eb3ef90a67d5e47a16f204a5f87cd925350aaa6d7e097311e9e6881e8a60dbcb776a3071f98d239c02e43b42e96ab5ef4da4dc7c19507e8f3a3e3ecc54c8e14bfdadc9d2e0392cd94b6d3c39851c6a9469437a1d7ca8b88d2466c6780b2b9546ea44c88c7134ea3caa9d0ea832c5948b2d7694af3d68ea948bb409e9c076de3b0a325c9255ad59c0fb5f52607761b1197e1c29087236138a7803652bf9247423d95e134c9d5be9629315b84699e07ee1419d78897494d72ddd8602017c218402d3aeb998c23402fff1714b5b370ee3cab586537cea9d45ac99bf46e6c32951b2babe6e9ea29d9dd0bf767427a61d033b812b0da4ca57dcc60de7636cf9fe226b020da182edea3aa09ec776549c80308f43479a8ef1a52b7d2dc96fd5c2c88ea4e4530153dd998503989f27eeba89525ce04c63ddb21a446ef9521225fc30732119e41da50862462fa0ae2fa93f8ed8d987abdd47b88ce974ed7249d4c0365f51398b7b03ef467ba171e4b87ce73116514eba505dc4f83658a09b0724a4a60bf8f40f585c4b96d972b7b347bab2df4871f6b6faf882d502e25e8b0f999ce3b70fd9ef9892b04fc3533077f1adb274c17f5f113aaa4357a275bc2a0d0c51916bd16e5acdf265626e17098ffd9277274a593"
+          },
+          "fd": 0,
+          "op": "os_write"
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 21,
+      "program_index": 975,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "a",
+          "op": "open",
+          "path": "d/y",
+          "slot": 0
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 19,
+      "program_index": 1002,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "w+b",
+          "op": "open",
+          "path": "b",
+          "slot": 3
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 18,
+      "program_index": 1019,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 1077,
+      "shrunk_program": [
+        {
+          "fd": 3,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 24,
+      "program_index": 1111,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 24,
+      "program_index": 1157,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 18,
+      "program_index": 1162,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "w+b",
+          "op": "open",
+          "path": "d/y",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "a",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "a",
+              false,
+              true,
+              8
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 23,
+      "program_index": 1167,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 2,
+          "length": 8,
+          "op": "os_ftruncate"
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 24,
+      "program_index": 1173,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "q",
+              false,
+              true,
+              0
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "q",
+              false,
+              true,
+              32
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": "d/sub"
+        },
+        "step_index": 3
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 24,
+      "program_index": 1191,
+      "shrunk_program": [
+        {
+          "exist_ok": true,
+          "op": "makedirs",
+          "path": "d/sub"
+        },
+        {
+          "buffering": 7,
+          "mode": "w+b",
+          "op": "open",
+          "path": "d/sub/q",
+          "slot": 1
+        },
+        {
+          "op": "truncate",
+          "size": 32,
+          "slot": 1
+        },
+        {
+          "op": "scandir",
+          "path": "d/sub"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 2,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 15,
+      "program_index": 1205,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "a",
+          "op": "open",
+          "path": "b",
+          "slot": 0
+        },
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 2,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 24,
+      "program_index": 1219,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "ab",
+          "op": "open",
+          "path": "b",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 1223,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 24,
+      "program_index": 1239,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 3,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 24,
+      "program_index": 1268,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 3,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 3,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          null
+        ],
+        "sim": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "step": {
+          "fd": 2,
+          "length": 0,
+          "op": "os_ftruncate"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_ftruncate_same_size_on_rdonly",
+      "original_length": 21,
+      "program_index": 1277,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 2,
+          "length": 0,
+          "op": "os_ftruncate"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 17,
+      "program_index": 1287,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 20,
+      "program_index": 1300,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 3
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 16,
+      "program_index": 1309,
+      "shrunk_program": [
+        {
+          "op": "mkdir",
+          "path": "d/sub"
+        },
+        {
+          "buffering": 1,
+          "mode": "w",
+          "op": "open",
+          "path": "d/sub/q",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/sub/q"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 18,
+      "program_index": 1311,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 3,
+          "op": "os_fsync"
+        },
+        "step_index": 3
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 21,
+      "program_index": 1312,
+      "shrunk_program": [
+        {
+          "exist_ok": false,
+          "op": "makedirs",
+          "path": "e/sub"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "e/sub/r"
+        },
+        {
+          "fd": 3,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "e/sub/r"
+        },
+        {
+          "fd": 3,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 22,
+      "program_index": 1336,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "a",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "a",
+              false,
+              true,
+              33
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 14,
+      "program_index": 1358,
+      "shrunk_program": [
+        {
+          "buffering": 1,
+          "mode": "w",
+          "op": "open",
+          "path": "a",
+          "slot": 2
+        },
+        {
+          "op": "write",
+          "slot": 2,
+          "text": "jtnnpxspdjmht59tr\n4yjm0y4q51c05r"
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 19,
+      "program_index": 1365,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "w+b",
+          "op": "open",
+          "path": "a",
+          "slot": 1
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 1372,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 21,
+      "program_index": 1373,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 23,
+      "program_index": 1398,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "w+",
+          "op": "open",
+          "path": "a",
+          "slot": 2
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 21,
+      "program_index": 1408,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "wb",
+          "op": "open",
+          "path": "c",
+          "slot": 1
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "y",
+              false,
+              true,
+              0
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "y",
+              false,
+              true,
+              33
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": "d"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 23,
+      "program_index": 1428,
+      "shrunk_program": [
+        {
+          "buffering": 1,
+          "mode": "x",
+          "op": "open",
+          "path": "d/y",
+          "slot": 0
+        },
+        {
+          "op": "write",
+          "slot": 0,
+          "text": "2632hr0krrlgz\ne5g4lhy4skc71hu ru"
+        },
+        {
+          "op": "scandir",
+          "path": "d"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 24,
+      "program_index": 1451,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 18,
+      "program_index": 1460,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 3,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 24,
+      "program_index": 1471,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_EXCL"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 3,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 3,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 3,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 17,
+      "program_index": 1475,
+      "shrunk_program": [
+        {
+          "buffering": 1,
+          "mode": "w+",
+          "op": "open",
+          "path": "b",
+          "slot": 2
+        },
+        {
+          "fd": 3,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 3,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 16,
+      "program_index": 1512,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "sim": [
+          "error",
+          "IsADirectoryError",
+          21
+        ],
+        "step": {
+          "dst": "d",
+          "op": "replace",
+          "src": "c"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_replace_file_onto_dir",
+      "original_length": 21,
+      "program_index": 1518,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "op": "os_close"
+        },
+        {
+          "dst": "d",
+          "op": "replace",
+          "src": "c"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 16,
+      "program_index": 1535,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 20,
+      "program_index": 1546,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 4
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 23,
+      "program_index": 1558,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "xb",
+          "op": "open",
+          "path": "d/x",
+          "slot": 0
+        },
+        {
+          "op": "close",
+          "slot": 0
+        },
+        {
+          "dst": "a",
+          "op": "replace",
+          "src": "d/x"
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 23,
+      "program_index": 1588,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "x",
+          "op": "open",
+          "path": "b",
+          "slot": 0
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 24,
+      "program_index": 1623,
+      "shrunk_program": [
+        {
+          "fd": 3,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 22,
+      "program_index": 1628,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "y",
+              false,
+              true,
+              0
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "y",
+              false,
+              true,
+              64
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": "d"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 24,
+      "program_index": 1640,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "data": {
+            "hex": "006ce4fc4205eae3a71b290f0b1cbf316060fba55cb91d155585f05892072450954eb2b9897bb3992ee39e6009c008010127185217088826d6acf8b67e24a63f"
+          },
+          "fd": 0,
+          "op": "os_write"
+        },
+        {
+          "op": "scandir",
+          "path": "d"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 3,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 24,
+      "program_index": 1646,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 3,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 3,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 21,
+      "program_index": 1727,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 1791,
+      "shrunk_program": [
+        {
+          "fd": 3,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 2,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 21,
+      "program_index": 1811,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 2,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 22,
+      "program_index": 1819,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 0,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 18,
+      "program_index": 1821,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "w+",
+          "op": "open",
+          "path": "d/y",
+          "slot": 3
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 0,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 14,
+      "program_index": 1851,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 20,
+      "program_index": 1855,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "w",
+          "op": "open",
+          "path": "a",
+          "slot": 1
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 22,
+      "program_index": 1879,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 19,
+      "program_index": 1903,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 3,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 18,
+      "program_index": 1913,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 3,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 3,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 2,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 16,
+      "program_index": 1997,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "xb",
+          "op": "open",
+          "path": "d/y",
+          "slot": 0
+        },
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 2,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          null
+        ],
+        "sim": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "step": {
+          "fd": 1,
+          "length": 0,
+          "op": "os_ftruncate"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_ftruncate_same_size_on_rdonly",
+      "original_length": 18,
+      "program_index": 1999,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 1,
+          "length": 0,
+          "op": "os_ftruncate"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "sim": [
+          "error",
+          "IsADirectoryError",
+          21
+        ],
+        "step": {
+          "dst": "d",
+          "op": "replace",
+          "src": "c"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_replace_file_onto_dir",
+      "original_length": 22,
+      "program_index": 2005,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "a+b",
+          "op": "open",
+          "path": "c",
+          "slot": 1
+        },
+        {
+          "op": "close",
+          "slot": 1
+        },
+        {
+          "dst": "d",
+          "op": "replace",
+          "src": "c"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 19,
+      "program_index": 2013,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 18,
+      "program_index": 2025,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "FileExistsError",
+          17
+        ],
+        "sim": [
+          "error",
+          "IsADirectoryError",
+          21
+        ],
+        "step": {
+          "dst": "d",
+          "op": "rename",
+          "src": "d/x"
+        },
+        "step_index": 3
+      },
+      "known_as": "win_rename_file_onto_dir",
+      "original_length": 15,
+      "program_index": 2029,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "op": "os_close"
+        },
+        {
+          "dst": "d/x",
+          "op": "rename",
+          "src": "a"
+        },
+        {
+          "dst": "d",
+          "op": "rename",
+          "src": "d/x"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 24,
+      "program_index": 2040,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 18,
+      "program_index": 2097,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 18,
+      "program_index": 2129,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 15,
+      "program_index": 2272,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 15,
+      "program_index": 2285,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 2,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 20,
+      "program_index": 2332,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 2,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 16,
+      "program_index": 2336,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 18,
+      "program_index": 2363,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 14,
+      "program_index": 2390,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "ab",
+          "op": "open",
+          "path": "c",
+          "slot": 1
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 15,
+      "program_index": 2402,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "b",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "b",
+              false,
+              true,
+              3
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 3
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 24,
+      "program_index": 2407,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "a+b",
+          "op": "open",
+          "path": "b",
+          "slot": 0
+        },
+        {
+          "data": {
+            "hex": "0acbeb"
+          },
+          "op": "write",
+          "slot": 0
+        },
+        {
+          "op": "flush",
+          "slot": 0
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 2413,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 19,
+      "program_index": 2417,
+      "shrunk_program": [
+        {
+          "fd": 3,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "a",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "a",
+              false,
+              true,
+              3
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 22,
+      "program_index": 2429,
+      "shrunk_program": [
+        {
+          "buffering": 0,
+          "mode": "w+b",
+          "op": "open",
+          "path": "a",
+          "slot": 4
+        },
+        {
+          "data": {
+            "hex": "de3ad8"
+          },
+          "op": "write",
+          "slot": 4
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 3
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 24,
+      "program_index": 2436,
+      "shrunk_program": [
+        {
+          "exist_ok": false,
+          "op": "makedirs",
+          "path": "e/sub"
+        },
+        {
+          "buffering": 7,
+          "mode": "ab",
+          "op": "open",
+          "path": "e/sub/r",
+          "slot": 4
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "e/sub/r"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 19,
+      "program_index": 2457,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 15,
+      "program_index": 2521,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 3,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 15,
+      "program_index": 2543,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 3,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 3,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 21,
+      "program_index": 2544,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 19,
+      "program_index": 2560,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "w+",
+          "op": "open",
+          "path": "d/y",
+          "slot": 1
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 24,
+      "program_index": 2565,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "a",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "a",
+              false,
+              true,
+              16
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 15,
+      "program_index": 2622,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_EXCL"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "data": {
+            "hex": "7794e1fea04096e315fca8fe8843ceb2"
+          },
+          "fd": 0,
+          "op": "os_write"
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          null
+        ],
+        "sim": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "step": {
+          "fd": 4,
+          "length": 0,
+          "op": "os_ftruncate"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_ftruncate_same_size_on_rdonly",
+      "original_length": 24,
+      "program_index": 2630,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "xb",
+          "op": "open",
+          "path": "a",
+          "slot": 5
+        },
+        {
+          "fd": 4,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 4,
+          "length": 0,
+          "op": "os_ftruncate"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 21,
+      "program_index": 2632,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 18,
+      "program_index": 2681,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "sim": [
+          "error",
+          "IsADirectoryError",
+          21
+        ],
+        "step": {
+          "dst": "d",
+          "op": "replace",
+          "src": "d/sub/q"
+        },
+        "step_index": 3
+      },
+      "known_as": "win_replace_file_onto_dir",
+      "original_length": 23,
+      "program_index": 2728,
+      "shrunk_program": [
+        {
+          "exist_ok": false,
+          "op": "makedirs",
+          "path": "d/sub"
+        },
+        {
+          "buffering": 7,
+          "mode": "a+b",
+          "op": "open",
+          "path": "d/sub/q",
+          "slot": 1
+        },
+        {
+          "op": "close",
+          "slot": 1
+        },
+        {
+          "dst": "d",
+          "op": "replace",
+          "src": "d/sub/q"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 21,
+      "program_index": 2829,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 21,
+      "program_index": 2894,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 20,
+      "program_index": 3004,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              7
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 23,
+      "program_index": 3010,
+      "shrunk_program": [
+        {
+          "buffering": 0,
+          "mode": "xb",
+          "op": "open",
+          "path": "c",
+          "slot": 0
+        },
+        {
+          "data": {
+            "hex": "7a66b9ffb81d09"
+          },
+          "op": "write",
+          "slot": 0
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "b",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "b",
+              false,
+              true,
+              34
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 3
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 24,
+      "program_index": 3056,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "buffering": 1,
+          "mode": "r+",
+          "op": "open",
+          "path": "b",
+          "slot": 2
+        },
+        {
+          "op": "write",
+          "slot": 2,
+          "text": "bb x4yxue8ua d\noxx47ca\nf5nfjct1l"
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 21,
+      "program_index": 3069,
+      "shrunk_program": [
+        {
+          "fd": 3,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 3,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 19,
+      "program_index": 3074,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "a+b",
+          "op": "open",
+          "path": "b",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              1
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 21,
+      "program_index": 3123,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "ab",
+          "op": "open",
+          "path": "c",
+          "slot": 1
+        },
+        {
+          "op": "truncate",
+          "size": 1,
+          "slot": 1
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 0,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 15,
+      "program_index": 3129,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "a+b",
+          "op": "open",
+          "path": "a",
+          "slot": 1
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 0,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 22,
+      "program_index": 3178,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              7
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 16,
+      "program_index": 3242,
+      "shrunk_program": [
+        {
+          "buffering": 0,
+          "mode": "a+b",
+          "op": "open",
+          "path": "c",
+          "slot": 0
+        },
+        {
+          "data": {
+            "hex": "92574d8c394905"
+          },
+          "op": "write",
+          "slot": 0
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 15,
+      "program_index": 3247,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 23,
+      "program_index": 3314,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "a",
+          "op": "open",
+          "path": "a",
+          "slot": 1
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 3349,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 24,
+      "program_index": 3367,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "FileExistsError",
+          17
+        ],
+        "sim": [
+          "error",
+          "IsADirectoryError",
+          21
+        ],
+        "step": {
+          "dst": "d",
+          "op": "rename",
+          "src": "c"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_rename_file_onto_dir",
+      "original_length": 20,
+      "program_index": 3368,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_EXCL"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "op": "os_close"
+        },
+        {
+          "dst": "d",
+          "op": "rename",
+          "src": "c"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 14,
+      "program_index": 3424,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 15,
+      "program_index": 3499,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "a+b",
+          "op": "open",
+          "path": "a",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 3,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 23,
+      "program_index": 3543,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "x",
+          "op": "open",
+          "path": "d/x",
+          "slot": 1
+        },
+        {
+          "fd": 3,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 3,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "x",
+              false,
+              true,
+              0
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "x",
+              false,
+              true,
+              65
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": "d"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 21,
+      "program_index": 3610,
+      "shrunk_program": [
+        {
+          "buffering": 1,
+          "mode": "a",
+          "op": "open",
+          "path": "d/x",
+          "slot": 2
+        },
+        {
+          "op": "write",
+          "slot": 2,
+          "text": "rtmvyyjdd5aqyb9osedhd22hm05ny5 \ncpf9rlsxewbon7w8en4i97fzotkdeebg"
+        },
+        {
+          "op": "scandir",
+          "path": "d"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 19,
+      "program_index": 3663,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 2,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 24,
+      "program_index": 3691,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 2,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "x",
+              false,
+              true,
+              0
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "x",
+              false,
+              true,
+              8
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": "d"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 20,
+      "program_index": 3695,
+      "shrunk_program": [
+        {
+          "buffering": 0,
+          "mode": "a+b",
+          "op": "open",
+          "path": "d/x",
+          "slot": 0
+        },
+        {
+          "data": {
+            "hex": "dc88e0918f2cfc7c"
+          },
+          "op": "write",
+          "slot": 0
+        },
+        {
+          "op": "scandir",
+          "path": "d"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 22,
+      "program_index": 3728,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 3,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 15,
+      "program_index": 3740,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 3,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 3,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 3780,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 23,
+      "program_index": 3830,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "a+b",
+          "op": "open",
+          "path": "a",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 22,
+      "program_index": 3837,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 15,
+      "program_index": 3894,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "ab",
+          "op": "open",
+          "path": "a",
+          "slot": 3
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 23,
+      "program_index": 3933,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 19,
+      "program_index": 3945,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "w",
+          "op": "open",
+          "path": "c",
+          "slot": 1
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 3,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 19,
+      "program_index": 3954,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 3,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 3,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "sim": [
+          "error",
+          "IsADirectoryError",
+          21
+        ],
+        "step": {
+          "dst": "d",
+          "op": "replace",
+          "src": "d/y"
+        },
+        "step_index": 3
+      },
+      "known_as": "win_replace_file_onto_dir",
+      "original_length": 19,
+      "program_index": 3958,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "op": "os_close"
+        },
+        {
+          "dst": "d/y",
+          "op": "rename",
+          "src": "b"
+        },
+        {
+          "dst": "d",
+          "op": "replace",
+          "src": "d/y"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 17,
+      "program_index": 3980,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 18,
+      "program_index": 3988,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 20,
+      "program_index": 3992,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 15,
+      "program_index": 3994,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 20,
+      "program_index": 3998,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "xb",
+          "op": "open",
+          "path": "b",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 21,
+      "program_index": 4017,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "x",
+              false,
+              true,
+              0
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "x",
+              false,
+              true,
+              64
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": "d"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 23,
+      "program_index": 4041,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "data": {
+            "hex": "c9f17443563ab9a270502914dcfe28abe0742f0930dca4fc8b53fa1532f0adfb60971c8d34f9a0b6ce17efdd4d08f540b04fd6a34e85fba1418ef553d4518e36"
+          },
+          "fd": 1,
+          "op": "os_write"
+        },
+        {
+          "op": "scandir",
+          "path": "d"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 14,
+      "program_index": 4055,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 22,
+      "program_index": 4056,
+      "shrunk_program": [
+        {
+          "buffering": 0,
+          "mode": "xb",
+          "op": "open",
+          "path": "d/y",
+          "slot": 3
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 20,
+      "program_index": 4061,
+      "shrunk_program": [
+        {
+          "buffering": 1,
+          "mode": "w+",
+          "op": "open",
+          "path": "d/y",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              7
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 3
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 20,
+      "program_index": 4095,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "w+b",
+          "op": "open",
+          "path": "c",
+          "slot": 1
+        },
+        {
+          "data": {
+            "hex": "66ce51c79953f6"
+          },
+          "op": "write",
+          "slot": 1
+        },
+        {
+          "offset": -5,
+          "op": "seek",
+          "slot": 1,
+          "whence": 1
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 24,
+      "program_index": 4122,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 16,
+      "program_index": 4124,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 21,
+      "program_index": 4185,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "a",
+          "op": "open",
+          "path": "d/y",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          null
+        ],
+        "sim": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "step": {
+          "fd": 1,
+          "length": 0,
+          "op": "os_ftruncate"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_ftruncate_same_size_on_rdonly",
+      "original_length": 22,
+      "program_index": 4224,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "a+b",
+          "op": "open",
+          "path": "d/x",
+          "slot": 0
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 1,
+          "length": 0,
+          "op": "os_ftruncate"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 19,
+      "program_index": 4289,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "x",
+          "op": "open",
+          "path": "a",
+          "slot": 1
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 1,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 17,
+      "program_index": 4302,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 17,
+      "program_index": 4367,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "x",
+          "op": "open",
+          "path": "a",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "sim": [
+          "error",
+          "IsADirectoryError",
+          21
+        ],
+        "step": {
+          "dst": "d",
+          "op": "replace",
+          "src": "c"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_replace_file_onto_dir",
+      "original_length": 24,
+      "program_index": 4373,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "op": "os_close"
+        },
+        {
+          "dst": "d",
+          "op": "replace",
+          "src": "c"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 21,
+      "program_index": 4382,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 17,
+      "program_index": 4392,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 21,
+      "program_index": 4399,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "xb",
+          "op": "open",
+          "path": "d/y",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 4424,
+      "shrunk_program": [
+        {
+          "exist_ok": true,
+          "op": "makedirs",
+          "path": "d/sub"
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/sub/p"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 19,
+      "program_index": 4431,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 21,
+      "program_index": 4463,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 2,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "c",
+              false,
+              true,
+              33
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 16,
+      "program_index": 4472,
+      "shrunk_program": [
+        {
+          "buffering": 1,
+          "mode": "w+",
+          "op": "open",
+          "path": "c",
+          "slot": 1
+        },
+        {
+          "op": "write",
+          "slot": 1,
+          "text": "gx8yp5dvqvmk79etq7barkq64x2mopl\n"
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "b",
+              false,
+              true,
+              0
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "b",
+              false,
+              true,
+              32
+            ],
+            [
+              "d",
+              true,
+              false,
+              null
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": ""
+        },
+        "step_index": 3
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 17,
+      "program_index": 4490,
+      "shrunk_program": [
+        {
+          "buffering": 512,
+          "mode": "a",
+          "op": "open",
+          "path": "b",
+          "slot": 0
+        },
+        {
+          "op": "write",
+          "slot": 0,
+          "text": "pakrgqh1h24rsvwfakw6txk mxpxc66n"
+        },
+        {
+          "offset": 0,
+          "op": "seek",
+          "slot": 0,
+          "whence": 0
+        },
+        {
+          "op": "scandir",
+          "path": ""
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 21,
+      "program_index": 4550,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 21,
+      "program_index": 4557,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "FileExistsError",
+          17
+        ],
+        "sim": [
+          "error",
+          "IsADirectoryError",
+          21
+        ],
+        "step": {
+          "dst": "d",
+          "op": "rename",
+          "src": "d/x"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_rename_file_onto_dir",
+      "original_length": 24,
+      "program_index": 4583,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 0,
+          "op": "os_close"
+        },
+        {
+          "dst": "d",
+          "op": "rename",
+          "src": "d/x"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 16,
+      "program_index": 4597,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "a"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          [
+            [
+              "x",
+              false,
+              true,
+              0
+            ]
+          ]
+        ],
+        "sim": [
+          "ok",
+          [
+            [
+              "x",
+              false,
+              true,
+              1
+            ]
+          ]
+        ],
+        "step": {
+          "op": "scandir",
+          "path": "d"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_scandir_cached_stat_size",
+      "original_length": 19,
+      "program_index": 4632,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "data": {
+            "hex": "66"
+          },
+          "fd": 2,
+          "op": "os_write"
+        },
+        {
+          "op": "scandir",
+          "path": "d"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 3,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 21,
+      "program_index": 4667,
+      "shrunk_program": [
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDWR",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 3,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 3,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 21,
+      "program_index": 4675,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 1,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 14,
+      "program_index": 4676,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "w+",
+          "op": "open",
+          "path": "d/y",
+          "slot": 1
+        },
+        {
+          "fd": 1,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 1,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 20,
+      "program_index": 4698,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "wb",
+          "op": "open",
+          "path": "b",
+          "slot": 1
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 4832,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 23,
+      "program_index": 4863,
+      "shrunk_program": [
+        {
+          "fd": 0,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_TRUNC"
+          ],
+          "op": "os_open",
+          "path": "d/y"
+        },
+        {
+          "fd": 0,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          null
+        ],
+        "sim": [
+          "error",
+          "PermissionError",
+          13
+        ],
+        "step": {
+          "fd": 3,
+          "length": 0,
+          "op": "os_ftruncate"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_ftruncate_same_size_on_rdonly",
+      "original_length": 22,
+      "program_index": 4921,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "ab",
+          "op": "open",
+          "path": "b",
+          "slot": 4
+        },
+        {
+          "fd": 3,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "b"
+        },
+        {
+          "fd": 3,
+          "length": 0,
+          "op": "os_ftruncate"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          {
+            "hex": ""
+          }
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        },
+        "step_index": 1
+      },
+      "known_as": "win_os_read_zero_on_wronly",
+      "original_length": 19,
+      "program_index": 4929,
+      "shrunk_program": [
+        {
+          "fd": 1,
+          "flags": [
+            "O_WRONLY",
+            "O_CREAT",
+            "O_APPEND"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "fd": 1,
+          "n": 0,
+          "op": "os_read"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 0,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 17,
+      "program_index": 4935,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "w+",
+          "op": "open",
+          "path": "d/x",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "d/x"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 0,
+          "op": "os_write"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "error",
+          "OSError",
+          9
+        ],
+        "sim": [
+          "ok",
+          null
+        ],
+        "step": {
+          "fd": 0,
+          "op": "os_fsync"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_fsync_on_rdonly",
+      "original_length": 19,
+      "program_index": 4954,
+      "shrunk_program": [
+        {
+          "buffering": -1,
+          "mode": "ab",
+          "op": "open",
+          "path": "c",
+          "slot": 0
+        },
+        {
+          "fd": 0,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "fd": 0,
+          "op": "os_fsync"
+        }
+      ]
+    },
+    {
+      "divergence": {
+        "kind": "step",
+        "real": [
+          "ok",
+          0
+        ],
+        "sim": [
+          "error",
+          "OSError",
+          9
+        ],
+        "step": {
+          "data": {
+            "hex": ""
+          },
+          "fd": 2,
+          "op": "os_write"
+        },
+        "step_index": 2
+      },
+      "known_as": "win_os_write_empty_on_rdonly",
+      "original_length": 17,
+      "program_index": 4986,
+      "shrunk_program": [
+        {
+          "buffering": 7,
+          "mode": "xb",
+          "op": "open",
+          "path": "c",
+          "slot": 0
+        },
+        {
+          "fd": 2,
+          "flags": [
+            "O_RDONLY"
+          ],
+          "op": "os_open",
+          "path": "c"
+        },
+        {
+          "data": {
+            "hex": ""
+          },
+          "fd": 2,
+          "op": "os_write"
+        }
+      ]
+    }
+  ],
+  "outcomes_compared": 98326,
+  "platform": "nt",
+  "programs": 5000,
+  "python_version": "3.12.5",
+  "seed": 20261219,
+  "step_counts": {
+    "close": 5588,
+    "exists": 1310,
+    "flush": 1813,
+    "isdir": 1408,
+    "isfile": 1314,
+    "listdir": 1107,
+    "makedirs": 1387,
+    "mkdir": 1592,
+    "open": 23309,
+    "os_close": 4417,
+    "os_fsync": 1332,
+    "os_ftruncate": 1867,
+    "os_lseek": 1933,
+    "os_open": 18230,
+    "os_read": 1627,
+    "os_truncate": 1337,
+    "os_write": 2542,
+    "read": 2336,
+    "readline": 1379,
+    "rename": 439,
+    "replace": 584,
+    "rmdir": 1356,
+    "scandir": 1412,
+    "seek": 3910,
+    "stat_size": 1327,
+    "tell": 1427,
+    "truncate": 1920,
+    "unlink": 295,
+    "walk": 1367,
+    "write": 5215
+  },
+  "steps": 95080,
+  "unexpected_divergences": []
+}

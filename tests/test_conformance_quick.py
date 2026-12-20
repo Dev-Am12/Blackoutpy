@@ -266,6 +266,74 @@ class ConformanceQuickTests(unittest.TestCase):
             data = json.loads(raw1.decode("utf-8"))
             self.assertEqual(data["seed"], 12345)
             self.assertEqual(data["programs"], 5)
+            self.assertIn("python_version", data)
+            self.assertIsInstance(data["known_divergences"], dict)
+            text = raw1.decode("utf-8")
+            self.assertNotIn(str(REPO_ROOT), text)
+            self.assertNotIn(tmp, text)
+            self.assertNotIn("timestamp", text.lower())
+            user = os.environ.get("USERNAME") or os.environ.get("USER") or ""
+            if len(user) >= 4:
+                self.assertNotIn(user, text)
+
+    def test_B_control_rmdir_nonempty_caught(self):
+        """Control: Vfs.rmdir ignoring non-empty dir must diverge within 400 programs and shrink <=8."""
+        orig_rmdir = vfs_mod.Vfs.rmdir
+
+        def bad_rmdir(self, path):
+            parent, name = self._walk_parent(path)
+            entry = self._entries.get((parent, name))
+            if entry is not None and entry[0] == "dir" and any(d == path for d, _ in self._entries):
+                del self._entries[(parent, name)]
+                self._calls.append({"call": "rmdir", "path": path})
+                return
+            return orig_rmdir(self, path)
+
+        with mock.patch.object(vfs_mod.Vfs, "rmdir", bad_rmdir):
+            summary = conformance.run_conformance(
+                programs=400, seed=20261219, stop_on_unexpected=True
+            )
+        self.assertTrue(summary["unexpected_divergences"], msg="missed rmdir-nonempty bug")
+        shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
+        self.assertLessEqual(len(shrunk), 8, msg=f"shrunk program too long: {shrunk}")
+
+    def test_B_control_rename_onto_dir_caught(self):
+        """Control: Vfs.rename allowing overwrite of a dir must diverge within 400 programs and shrink <=8."""
+        orig_rename = vfs_mod.Vfs.rename
+
+        def bad_rename(self, src, dst):
+            src_parent, src_name = self._walk_parent(src)
+            src_entry = self._entries.get((src_parent, src_name))
+            dst_parent, dst_name = self._walk_parent(dst)
+            dst_entry = self._entries.get((dst_parent, dst_name))
+            if (
+                src_entry is not None
+                and src_entry[0] == "file"
+                and dst_entry is not None
+                and dst_entry[0] == "dir"
+            ):
+                del self._entries[(src_parent, src_name)]
+                self._entries[(dst_parent, dst_name)] = src_entry
+                self._calls.append({"call": "rename", "src": src, "dst": dst})
+                return
+            return orig_rename(self, src, dst)
+
+        with mock.patch.object(vfs_mod.Vfs, "rename", bad_rename):
+            summary = conformance.run_conformance(
+                programs=400, seed=20261219, stop_on_unexpected=True
+            )
+        self.assertTrue(summary["unexpected_divergences"], msg="missed rename-onto-dir bug")
+        shrunk = summary["unexpected_divergences"][0]["shrunk_program"]
+        self.assertLessEqual(len(shrunk), 8, msg=f"shrunk program too long: {shrunk}")
+
+    def test_I_nested_directory_kinds_appear_in_quick_run(self):
+        """Nested-directory kinds (walk, isdir, isfile) appear with nonzero counts in 40 programs."""
+        summary = conformance.run_conformance(programs=40, seed=20261219)
+        self.assertEqual(summary["unexpected_divergences"], [])
+        counts = summary["step_counts"]
+        for kind in ("walk", "isdir", "isfile"):
+            self.assertGreater(counts.get(kind, 0), 0, msg=f"missing {kind} in {counts}")
+        self.assertTrue(any("/" in name for name in cp.DIR_NAMES))
 
     def test_D_known_divergences_still_exist_on_this_platform(self):
         """Verify each listed Windows-only known divergence matches the current host."""
@@ -307,6 +375,22 @@ class ConformanceQuickTests(unittest.TestCase):
                     {"op": "open", "slot": 0, "path": "b", "mode": "xb", "buffering": 0},
                     {"op": "truncate", "slot": 0, "size": 128},
                     {"op": "scandir", "path": ""},
+                ],
+            ),
+            (
+                "win_rename_file_onto_dir",
+                [
+                    {"op": "open", "slot": 0, "path": "a", "mode": "xb", "buffering": 0},
+                    {"op": "close", "slot": 0},
+                    {"op": "rename", "src": "a", "dst": "d"},
+                ],
+            ),
+            (
+                "win_replace_file_onto_dir",
+                [
+                    {"op": "open", "slot": 0, "path": "a", "mode": "xb", "buffering": 0},
+                    {"op": "close", "slot": 0},
+                    {"op": "replace", "src": "a", "dst": "d"},
                 ],
             ),
         ]

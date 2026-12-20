@@ -283,6 +283,12 @@ agent session, is compared with the production one on thousands of random logs.
 
 ## Tests
 
+<!-- BEGIN conformance-table -->
+| platform | programs | outcomes compared | known divergences | unexpected |
+| --- | --- | --- | --- | --- |
+| `nt` | 5000 | 98326 | 201 | 0 |
+<!-- END conformance-table -->
+
 ```text
 $ python -m unittest discover -s tests   # exit 0
 ```

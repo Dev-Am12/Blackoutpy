@@ -597,6 +597,16 @@ Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks wh
   - Weakening mutant `(d)` or asserting a nonexistent golden killer: dishonest and violates V7.
 - **Consequences:** Every one of the five mutations has a reproducible failing control (and a no-op control that produces zero mismatches), and the gap in `S1..S9` source-name observation is surfaced clearly for future review.
 
+## D-64: Nested conformance generator, Windows file-onto-dir divergences, and scandir step-index fix
+
+- **Decision:** Extend `tools/conformance_programs.py` with nested names (`d/sub`, `e/sub`, `d/sub/p`, `d/sub/q`, `e/sub/r`) and step kinds `walk`, `isdir`, and `isfile`. Target `rename`/`replace` onto `"d"` (always a directory) without adding `DIR_NAMES` entries to `known_files`, preventing subsequent steps from treating directories as files. Add `win_rename_file_onto_dir` (`FileExistsError` vs `IsADirectoryError`) and `win_replace_file_onto_dir` (`PermissionError` vs `IsADirectoryError`) to `KNOWN_DIVERGENCES` in `tools/conformance.py`, with matching live checks in `tests/test_conformance_quick.py::test_D_known_divergences_still_exist_on_this_platform`. Restrict `_open_paths_in_program()` to steps before `step_index` so a later `os_close` does not hide an open file during `scandir`. Record `python_version` and aggregated `known_divergences` counts in `--out` JSON files, render the README conformance table from `evidence/conformance_full_*.json`, and raise the CI conformance step count in `.github/workflows/ci.yml`.
+- **Context:** The first full Windows run surfaced real NTFS error-code differences for renaming/replacing files onto existing directories, a generator state bug that added directory names to `known_files`, and a matcher bug where a later `os_close` masked an open file during `scandir`.
+- **Alternatives rejected:**
+  - Changing `blackoutpy/vfs.py` to mimic Windows error codes: rejected because the specification defines POSIX semantics (`docs/MODEL.md`) and `blackoutpy/` is untouched in this step.
+  - Excluding `rename`/`replace` onto directories on Windows: rejected because comparing the real Windows error against the documented divergence validates both paths.
+- **Consequences:** Full Windows conformance finishes with zero unexpected divergences, `README.md` renders the committed evidence table deterministically, and CI verifies the nested conformance suite on all matrix cells.
+
+
 
 
 

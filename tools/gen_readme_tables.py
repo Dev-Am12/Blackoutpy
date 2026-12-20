@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import json
 from pathlib import Path
 import sys
 
@@ -9,9 +10,12 @@ import sys
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_README = REPO_ROOT / "README.md"
 DEFAULT_HOSTILE_DIR = REPO_ROOT / "hostile"
+DEFAULT_EVIDENCE_DIR = REPO_ROOT / "evidence"
 
 BEGIN_MARKER = "<!-- BEGIN hostile-table -->"
 END_MARKER = "<!-- END hostile-table -->"
+CONF_BEGIN_MARKER = "<!-- BEGIN conformance-table -->"
+CONF_END_MARKER = "<!-- END conformance-table -->"
 
 _DESCRIPTIONS = {
     "accepted_chmod_utime.py": "chmod and utime run as counted no-ops",
@@ -107,12 +111,61 @@ def render_table(hostile_dir=DEFAULT_HOSTILE_DIR):
     return "\n".join(rows)
 
 
-def _split_markers(readme_text):
-    if BEGIN_MARKER not in readme_text or END_MARKER not in readme_text:
+def _split_markers(readme_text, begin=BEGIN_MARKER, end=END_MARKER):
+    if begin not in readme_text or end not in readme_text:
         return None
-    before, rest = readme_text.split(BEGIN_MARKER, 1)
-    middle, after = rest.split(END_MARKER, 1)
+    before, rest = readme_text.split(begin, 1)
+    middle, after = rest.split(end, 1)
     return before, middle, after
+
+
+def render_conformance_table(evidence_dir=DEFAULT_EVIDENCE_DIR):
+    """Render the Markdown conformance evidence table from evidence/conformance_full_*.json."""
+    rows = [
+        "| platform | programs | outcomes compared | known divergences | unexpected |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    files = sorted(Path(evidence_dir).glob("conformance_full_*.json"))
+    for path in files:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        known_total = sum(data.get("known_divergences", {}).values())
+        unexpected_total = len(data.get("unexpected_divergences", ()))
+        rows.append(
+            f"| `{data['platform']}` | {data['programs']} | {data['outcomes_compared']} | "
+            f"{known_total} | {unexpected_total} |"
+        )
+    if not files:
+        rows.append("| (none yet) | 0 | 0 | 0 | 0 |")
+    return "\n".join(rows)
+
+
+def check_conformance_readme(readme_path=DEFAULT_README, evidence_dir=DEFAULT_EVIDENCE_DIR):
+    """Return (exit_code, message) comparing README's conformance table to evidence JSON files."""
+    text = Path(readme_path).read_text(encoding="utf-8")
+    parts = _split_markers(text, CONF_BEGIN_MARKER, CONF_END_MARKER)
+    if parts is None:
+        return 2, f"missing {CONF_BEGIN_MARKER} / {CONF_END_MARKER} markers in {readme_path}"
+    _, middle, _ = parts
+    expected = "\n" + render_conformance_table(evidence_dir) + "\n"
+    if middle != expected:
+        return 1, "README conformance table is out of date; run: python tools/gen_readme_tables.py --write"
+    return 0, "README conformance table is up to date"
+
+
+def write_conformance_readme(readme_path=DEFAULT_README, evidence_dir=DEFAULT_EVIDENCE_DIR):
+    """Replace the README conformance marker region with the freshly generated Markdown table."""
+    path = Path(readme_path)
+    text = path.read_text(encoding="utf-8")
+    parts = _split_markers(text, CONF_BEGIN_MARKER, CONF_END_MARKER)
+    if parts is None:
+        return 2, f"missing {CONF_BEGIN_MARKER} / {CONF_END_MARKER} markers in {readme_path}"
+    before, _, after = parts
+    updated = (
+        before + CONF_BEGIN_MARKER + "\n" + render_conformance_table(evidence_dir)
+        + "\n" + CONF_END_MARKER + after
+    )
+    path.write_text(updated, encoding="utf-8", newline="\n")
+    return 0, f"updated {readme_path}"
 
 
 def check_readme(readme_path=DEFAULT_README, hostile_dir=DEFAULT_HOSTILE_DIR):
@@ -153,8 +206,12 @@ def main(argv=None):
 
     if args.check:
         rc, msg = check_readme(args.readme, args.hostile_dir)
+        if rc == 0 and CONF_BEGIN_MARKER in Path(args.readme).read_text(encoding="utf-8"):
+            rc, msg = check_conformance_readme(args.readme)
     else:
         rc, msg = write_readme(args.readme, args.hostile_dir)
+        if rc == 0 and CONF_BEGIN_MARKER in Path(args.readme).read_text(encoding="utf-8"):
+            rc, msg = write_conformance_readme(args.readme)
     stream = sys.stdout if rc == 0 else sys.stderr
     stream.write(msg + "\n")
     return rc

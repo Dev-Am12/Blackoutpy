@@ -5,6 +5,7 @@ import errno
 import json
 import os
 from pathlib import Path
+import platform
 import random
 import sys
 
@@ -93,10 +94,11 @@ def _match_win_ftruncate_same_size_rdonly(divergence, shrunk_program, platform_n
     )
 
 
-def _open_paths_in_program(shrunk_program):
+def _open_paths_in_program(shrunk_program, before_index=None):
     open_streams = {}
     open_fds = {}
-    for step in shrunk_program:
+    limit = len(shrunk_program) if before_index is None else before_index
+    for step in shrunk_program[:limit]:
         op = step.get("op")
         if op == "open":
             open_streams[step["slot"]] = step["path"]
@@ -109,6 +111,32 @@ def _open_paths_in_program(shrunk_program):
     return set(open_streams.values()) | set(open_fds.values())
 
 
+def _match_win_rename_file_onto_dir(divergence, _shrunk_program, platform_name):
+    step = divergence.get("step") or {}
+    real, sim = divergence["real"], divergence["sim"]
+    return (
+        platform_name == "nt"
+        and divergence["kind"] == "step"
+        and step.get("op") == "rename"
+        and step.get("dst") in cp.DIR_NAMES
+        and real == ["error", "FileExistsError", errno.EEXIST]
+        and sim == ["error", "IsADirectoryError", errno.EISDIR]
+    )
+
+
+def _match_win_replace_file_onto_dir(divergence, _shrunk_program, platform_name):
+    step = divergence.get("step") or {}
+    real, sim = divergence["real"], divergence["sim"]
+    return (
+        platform_name == "nt"
+        and divergence["kind"] == "step"
+        and step.get("op") == "replace"
+        and step.get("dst") in cp.DIR_NAMES
+        and real == ["error", "PermissionError", errno.EACCES]
+        and sim == ["error", "IsADirectoryError", errno.EISDIR]
+    )
+
+
 def _match_win_scandir_cached_size(divergence, shrunk_program, platform_name):
     step = divergence.get("step") or {}
     if platform_name != "nt" or divergence["kind"] != "step" or step.get("op") != "scandir":
@@ -116,7 +144,7 @@ def _match_win_scandir_cached_size(divergence, shrunk_program, platform_name):
     real, sim = divergence["real"], divergence["sim"]
     if real[0] != "ok" or sim[0] != "ok" or len(real[1]) != len(sim[1]):
         return False
-    open_paths = _open_paths_in_program(shrunk_program)
+    open_paths = _open_paths_in_program(shrunk_program, before_index=divergence.get("step_index"))
     base = step.get("path", "")
     saw_diff = False
     for r_entry, s_entry in zip(real[1], sim[1]):
@@ -158,6 +186,16 @@ KNOWN_DIVERGENCES = {
         "size for an open modified file until os.stat or close refreshes it; the "
         "POSIX-style simulator returns the live volatile size.",
         _match_win_scandir_cached_size,
+    ),
+    "win_rename_file_onto_dir": (
+        "On Windows, os.rename(file, existing_dir) raises FileExistsError (EEXIST); "
+        "the POSIX-style simulator raises IsADirectoryError (EISDIR).",
+        _match_win_rename_file_onto_dir,
+    ),
+    "win_replace_file_onto_dir": (
+        "On Windows, os.replace(file, existing_dir) raises PermissionError (EACCES); "
+        "the POSIX-style simulator raises IsADirectoryError (EISDIR).",
+        _match_win_replace_file_onto_dir,
     ),
 }
 
@@ -214,14 +252,20 @@ def run_conformance(*, programs=DEFAULT_PROGRAMS, seed=DEFAULT_SEED, stop_on_une
             if stop_on_unexpected:
                 break
 
+    known_counts = {}
+    for item in known_hits:
+        name = item["known_as"]
+        known_counts[name] = known_counts.get(name, 0) + 1
     return {
         "programs": programs,
         "steps": total_steps,
         "outcomes_compared": outcomes_compared,
         "seed": seed,
         "platform": platform_name,
+        "python_version": platform.python_version(),
         "excluded_steps": excluded_steps,
         "step_counts": dict(sorted(step_counts.items())),
+        "known_divergences": dict(sorted(known_counts.items())),
         "known_divergences_hit": known_hits,
         "unexpected_divergences": unexpected,
     }
@@ -240,7 +284,10 @@ def _format_summary(summary):
     counts = summary.get("step_counts") or {}
     tracked = ", ".join(
         f"{k}={counts.get(k, 0)}"
-        for k in ("os_truncate", "os_ftruncate", "os_pread", "os_pwrite", "scandir")
+        for k in (
+            "os_truncate", "os_ftruncate", "os_pread", "os_pwrite",
+            "scandir", "walk", "isdir", "isfile",
+        )
     )
     lines.append(f"tracked kinds: {tracked}")
     for item in summary["known_divergences_hit"]:

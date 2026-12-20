@@ -8,8 +8,8 @@ from blackoutpy import session
 from blackoutpy.vfs import Vfs
 
 
-NAMES = ("a", "b", "c", "d/x", "d/y", "e/z")
-DIR_NAMES = ("", "d", "e")
+NAMES = ("a", "b", "c", "d/x", "d/y", "e/z", "d/sub/p", "d/sub/q", "e/sub/r")
+DIR_NAMES = ("", "d", "e", "d/sub", "e/sub")
 OPEN_MODES = (
     "w", "wb", "a", "ab", "x", "xb",
     "r", "rb", "r+", "r+b", "w+", "w+b", "a+b",
@@ -158,29 +158,35 @@ def _gen_namespace_step(rng, known_files):
     choice = rng.choices(
         (
             "replace", "rename", "unlink", "mkdir", "rmdir", "fsyncdir",
-            "stat_size", "exists", "listdir", "scandir", "makedirs", "os_truncate",
+            "stat_size", "exists", "isdir", "isfile", "listdir", "scandir",
+            "walk", "makedirs", "os_truncate",
         ),
-        weights=(18, 10, 12, 10, 8, 8, 10, 12, 8, 12, 8, 10),
+        weights=(18, 12, 10, 12, 10, 8, 10, 10, 10, 10, 8, 10, 10, 10, 10),
         k=1,
     )[0]
     if choice in ("replace", "rename"):
         src = _pick_name(rng, known_files, prefer_existing=rng.random() < 0.85)
-        dst = _pick_name(rng, known_files, prefer_existing=rng.random() < 0.5)
-        if dst == src and rng.random() < 0.85:
-            dst = rng.choice([name for name in NAMES if name != src])
+        if rng.random() < 0.20:
+            dst = "d"
+        else:
+            dst = _pick_name(rng, known_files, prefer_existing=rng.random() < 0.5)
+            if dst == src and rng.random() < 0.85:
+                dst = rng.choice([name for name in NAMES if name != src])
         return {"op": choice, "src": src, "dst": dst}
     if choice == "unlink":
         return {"op": "unlink", "path": _pick_name(rng, known_files, prefer_existing=True)}
     if choice in ("mkdir", "rmdir"):
-        return {"op": choice, "path": rng.choice(("e", "d"))}
+        return {"op": choice, "path": rng.choice(("e", "d", "d/sub", "e/sub"))}
     if choice == "stat_size":
-        return {"op": "stat_size", "path": _pick_name(rng, known_files, prefer_existing=True)}
-    if choice == "exists":
-        return {"op": "exists", "path": rng.choice(NAMES + ("d", "e"))}
+        return {"op": "stat_size", "path": rng.choice(NAMES + ("d", "e", "d/sub", "e/sub"))}
+    if choice in ("exists", "isdir", "isfile"):
+        return {"op": choice, "path": rng.choice(NAMES + ("d", "e", "d/sub", "e/sub"))}
     if choice == "listdir":
         return {"op": "listdir", "path": rng.choice(DIR_NAMES + ("a", "b"))}
     if choice == "scandir":
         return {"op": "scandir", "path": rng.choice(DIR_NAMES + ("a",))}
+    if choice == "walk":
+        return {"op": "walk", "path": rng.choice(DIR_NAMES + ("a",))}
     if choice == "makedirs":
         return {
             "op": "makedirs",
@@ -214,7 +220,7 @@ def _update_model_state(step, known_files, open_streams, open_fds):
         open_fds.pop(step["fd"], None)
         APPEND_FDS.discard(step["fd"])
     elif op in ("replace", "rename"):
-        if step["src"] in known_files:
+        if step["src"] in known_files and step["dst"] not in DIR_NAMES:
             known_files.discard(step["src"])
             known_files.add(step["dst"])
     elif op == "unlink":
@@ -339,8 +345,20 @@ def _exec_step(step, root, streams, fds):
         return os.stat(_join_root(root, step["path"])).st_size
     if op == "exists":
         return os.path.exists(_join_root(root, step["path"]))
+    if op == "isdir":
+        return os.path.isdir(_join_root(root, step["path"]))
+    if op == "isfile":
+        return os.path.isfile(_join_root(root, step["path"]))
     if op == "listdir":
         return sorted(os.listdir(_join_root(root, step["path"])))
+    if op == "walk":
+        target = _join_root(root, step["path"])
+        rows = []
+        for dirpath, dirnames, filenames in os.walk(target):
+            rel = os.path.relpath(dirpath, target)
+            rel = "" if rel == "." else rel.replace(os.sep, "/")
+            rows.append([rel, sorted(dirnames), sorted(filenames)])
+        return sorted(rows)
     if op == "scandir":
         with os.scandir(_join_root(root, step["path"])) as it:
             items = [

@@ -32,6 +32,23 @@ class ReadmeTablesTests(unittest.TestCase):
             rc, _message = gen_readme_tables.check_readme(copy_path, HOSTILE_DIR)
             self.assertEqual(rc, 1)
 
+    def test_readme_conformance_table_matches_generator(self):
+        """README.md region between conformance-table markers matches evidence JSON files."""
+        rc, message = gen_readme_tables.check_conformance_readme(README_PATH)
+        self.assertEqual(rc, 0, msg=message)
+
+    def test_readme_conformance_table_drift_control_fails(self):
+        """Tampering with the conformance-table marker region must fail check_conformance_readme."""
+        original = README_PATH.read_text(encoding="utf-8")
+        marker = gen_readme_tables.CONF_BEGIN_MARKER
+        self.assertIn(marker, original)
+        tampered = original.replace(marker + "\n", marker + "\n| fake | 1 | 1 | 0 | 0 |\n", 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_path = Path(tmp) / "README.md"
+            copy_path.write_text(tampered, encoding="utf-8", newline="\n")
+            rc, _message = gen_readme_tables.check_conformance_readme(copy_path)
+            self.assertEqual(rc, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
