@@ -2,6 +2,7 @@
 
 import builtins
 import os
+import stat
 import tempfile
 
 from blackoutpy import session
@@ -166,7 +167,9 @@ def _gen_namespace_step(rng, known_files):
     )[0]
     if choice in ("replace", "rename"):
         src = _pick_name(rng, known_files, prefer_existing=rng.random() < 0.85)
-        if rng.random() < 0.20:
+        if rng.random() < 0.20 and not src.startswith("d/"):
+            # "d" exists at the start and is never an ancestor of src: Linux answers ENOTEMPTY for
+            # an ancestor and other systems EISDIR. Not "e": it may not exist and would become a file.
             dst = "d"
         else:
             dst = _pick_name(rng, known_files, prefer_existing=rng.random() < 0.5)
@@ -342,7 +345,9 @@ def _exec_step(step, root, streams, fds):
         getattr(os, op)(_join_root(root, step["path"]))
         return None
     if op == "stat_size":
-        return os.stat(_join_root(root, step["path"])).st_size
+        info = os.stat(_join_root(root, step["path"]))
+        # A directory's size is chosen by the file system (4096, 64, 0); compare the kind only.
+        return "dir" if stat.S_ISDIR(info.st_mode) else info.st_size
     if op == "exists":
         return os.path.exists(_join_root(root, step["path"]))
     if op == "isdir":
