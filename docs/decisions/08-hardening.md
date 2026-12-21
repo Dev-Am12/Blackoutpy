@@ -143,3 +143,12 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
   - Checking `isinstance(mode, str) and "r" in mode` for outside-root reads: rejected because it would accept invalid mode strings rather than Python's exact read-only modes.
   - Relying on the watchdog hard-exit grace period for `time.sleep()`: rejected because slicing the sleep lets Python raise `TimeLimitError` cleanly without claiming the code caught the timeout.
 - **Consequences:** Each gap fails loudly or formats safely with zero change to `demo`, `corpus`, or the persistence model.
+
+## D-90: Always emit tears for torn replay worlds and preserve best shrink result at cap
+
+- **Decision:** Write `--out` before writing stdout in `cli._write_report_output` so `--json` emits only the error object when `--out` fails; emit `"tears"` in `report.make_replay_token` whenever any choice in the world is torn (while keeping the `MAX_REPLAY_CANDIDATES` fallback for large untorn worlds and backward compatibility for old tokens); return the smallest confirmed failing world when `shrink_world` hits `max_checks` and scan shorter untorn prefixes in `_shrink_strict` even when a boundary tear cannot be dropped; reject `old == new` in `blackoutpy.replay()` with `EQUAL_OLD_NEW_MSG`; and answer `os.path.exists`, `isfile`, `isdir`, and `getsize` (plus `lexists`/`islink`) from `FakeFds` for virtual descriptors.
+- **Context:** Unwritable `--out` with `--json` emitted both the report and the error object; torn worlds below `MAX_REPLAY_CANDIDATES` could replay with a different tear point; shrinking threw away confirmed progress on hitting the check cap; `blackoutpy.replay()` accepted `old == new`; and `os.path.*` helpers passed virtual descriptors to the host OS.
+- **Alternatives rejected:**
+  - Keeping `tears` omitted below `MAX_REPLAY_CANDIDATES`: rejected because `replay` could choose a different torn write than `check` printed (as demonstrated with two unforced multi-sector writes).
+  - Discarding partial shrink progress on hitting `max_checks`: rejected because returning the smallest confirmed failing world is strictly more useful and still carries `hit_cap=True`.
+- **Consequences:** Torn replay tokens always reproduce their exact tear choices (including `S6`), old tokens without `tears` continue to replay, and `--out` errors stay single-object JSON.

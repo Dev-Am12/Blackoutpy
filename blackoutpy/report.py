@@ -221,9 +221,13 @@ def make_replay_token(oplog_dict, k, model_name, torn, world, seed, *, fsync_fai
     if fsync_fail is not None:
         payload["ff"] = fsync_fail
     if torn:
-        resolved_log = load_oplog(oplog_dict) if log is None else log
-        if replay_combo_count(resolved_log, k, world_ids, True) > MAX_REPLAY_CANDIDATES:
-            payload["tears"] = sorted([op.op_id, ta] for op, ta in world.choices if ta is not None)
+        torn_pairs = sorted([op.op_id, ta] for op, ta in world.choices if ta is not None)
+        if torn_pairs:
+            payload["tears"] = torn_pairs
+        else:
+            resolved_log = load_oplog(oplog_dict) if log is None else log
+            if replay_combo_count(resolved_log, k, world_ids, True) > MAX_REPLAY_CANDIDATES:
+                payload["tears"] = []
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     encoded = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
     return f"bp1.{encoded}"
@@ -293,7 +297,9 @@ def format_failure_block(
         oplog_dict, k, model_name, torn, world, seed, fsync_fail=fsync_fail, log=log
     )
     if shrink_hit_cap:
-        lines.append(f"shrink: stopped at {shrink_cap} checks")
+        lines.append(
+            f"shrink: stopped at {shrink_cap} checks (smallest failing world confirmed so far)"
+        )
     lines.append(f"replay token: {token}")
     return lines, {"crash_point": k, "model": model_name, "cause": cause, "token": token}
 
