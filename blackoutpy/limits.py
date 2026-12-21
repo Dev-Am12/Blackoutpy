@@ -9,7 +9,6 @@ import ctypes
 import math
 import os
 import threading
-import time
 
 from blackoutpy.errors import (
     BlackoutpyError,
@@ -23,11 +22,9 @@ from blackoutpy.errors import (
 DEFAULT_WORKLOAD_TIMEOUT = 30.0
 DEFAULT_CHECKS_TIMEOUT = 120.0
 HARD_EXIT_GRACE = 5.0
-REINJECT_INTERVAL = 0.1
 
 _REAL_OS_WRITE = os.write
 _REAL_OS_EXIT = os._exit
-_REAL_MONOTONIC = time.monotonic
 _HARD_EXIT_ENABLED = False
 
 _PENDING_LOCK = threading.Lock()
@@ -112,32 +109,35 @@ def _write_stderr_raw(text):
 
 
 def _run_watchdog(state, lock, done, limit, target_tid, message):
+    """Inject one TimeLimitError; on the CLI, end a process that does not stop after it."""
     if done.wait(limit):
         return
     exc = TimeLimitError(message)
-    state.fired_exc = exc
-    record_tool_error(exc)
-    with _PENDING_LOCK:
-        _PENDING_MESSAGES[target_tid] = message
-    deadline = _REAL_MONOTONIC() + HARD_EXIT_GRACE
-    while True:
-        with lock:
-            if state.closed:
-                return
-            rc = _set_async_exc(target_tid, TimeLimitError)
-            if rc > 1:
-                _clear_async_exc(target_tid)
-        if done.wait(REINJECT_INTERVAL):
+    with lock:
+        if state.closed:
             return
-        if _HARD_EXIT_ENABLED and _REAL_MONOTONIC() >= deadline:
-            with lock:
-                if state.closed:
-                    return
-                _write_stderr_raw(
-                    f"blackoutpy: error: {message}; "
-                    "the code caught the timeout, so the process was ended\n"
-                )
-                _REAL_OS_EXIT(2)
+        state.fired_exc = exc
+        record_tool_error(exc)
+        with _PENDING_LOCK:
+            _PENDING_MESSAGES[target_tid] = message
+        if _set_async_exc(target_tid, TimeLimitError) > 1:
+            _clear_async_exc(target_tid)
+    if done.wait(HARD_EXIT_GRACE) or not _HARD_EXIT_ENABLED:
+        return
+    _write_stderr_raw(
+        f"blackoutpy: error: {message}; "
+        "the code caught the timeout, so the process was ended\n"
+    )
+    _REAL_OS_EXIT(2)
+
+
+def _close_block(state, lock, done, target_tid):
+    """Stop the watchdog and drop a pending injection. Safe to call twice."""
+    with lock:
+        state.closed = True
+        done.set()
+        if state.fired_exc is not None:
+            _clear_async_exc(target_tid)
 
 
 @contextmanager
@@ -173,15 +173,14 @@ def time_limit(seconds):
         saw_exc = True
         raise
     finally:
-        with lock:
-            state.closed = True
-            done.set()
-            if state.fired_exc is not None:
-                _clear_async_exc(target_tid)
+        try:
+            _close_block(state, lock, done, target_tid)
+        except TimeLimitError:
+            # The one injection landed inside the cleanup; it cannot happen twice.
+            _close_block(state, lock, done, target_tid)
+            raise
         watchdog.join(timeout=1.0)
         with _PENDING_LOCK:
             _PENDING_MESSAGES.pop(target_tid, None)
-        if state.fired_exc is not None:
-            _clear_async_exc(target_tid)
     if not saw_exc and state.fired_exc is not None and not get_recorded_errors():
         raise state.fired_exc

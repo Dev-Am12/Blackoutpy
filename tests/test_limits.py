@@ -276,23 +276,46 @@ class WallClockLimitsTests(unittest.TestCase):
 
     def test_H_library_mode_does_not_call_hard_exit(self):
         """D: with hard exit off (library default), captured os._exit is never called."""
+        import time
         from unittest import mock
         from blackoutpy import limits
 
         self.assertFalse(limits.is_hard_exit_enabled())
         with (
-            mock.patch.object(limits, "HARD_EXIT_GRACE", 0.05),
-            mock.patch.object(limits, "_REAL_OS_EXIT", side_effect=AssertionError("os._exit called")),
+            mock.patch.object(limits, "HARD_EXIT_GRACE", 0.01),
+            mock.patch.object(limits, "_REAL_OS_EXIT") as fake_exit,
         ):
-            caught = 0
             with self.assertRaises(limits.TimeLimitError):
                 with limits.time_limit(0.03):
-                    while caught < 3:
-                        try:
+                    try:
+                        while True:
                             pass
-                        except BaseException:
-                            caught += 1
-                    raise limits.TimeLimitError("done")
+                    except BaseException:
+                        pass
+                    time.sleep(0.1)
+        fake_exit.assert_not_called()
+
+    def test_I_hard_exit_fires_once_when_the_block_keeps_running(self):
+        """With hard exit on, a block that outlives the grace period ends the process with 2."""
+        import time
+        from unittest import mock
+        from blackoutpy import limits
+
+        with (
+            mock.patch.object(limits, "HARD_EXIT_GRACE", 0.01),
+            mock.patch.object(limits, "_HARD_EXIT_ENABLED", True),
+            mock.patch.object(limits, "_REAL_OS_EXIT") as fake_exit,
+            mock.patch.object(limits, "_write_stderr_raw"),
+        ):
+            with self.assertRaises(limits.TimeLimitError):
+                with limits.time_limit(0.03):
+                    try:
+                        while True:
+                            pass
+                    except BaseException:
+                        pass
+                    time.sleep(0.2)
+        fake_exit.assert_called_once_with(2)
 
 
 if __name__ == "__main__":
