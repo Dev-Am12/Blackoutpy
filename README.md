@@ -36,6 +36,8 @@ survive a power cut, and the fully ordered version (fsync the file, rename, fsyn
 
 ## Run it
 
+![Terminal recording: the demo table, then s4_save shown durability-UNSAFE with its failing timeline](assets/demo.gif)
+
 Run the built-in gallery demonstration (requires Python 3.11 or newer, nothing to install):
 
 ```text
