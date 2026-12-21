@@ -3,16 +3,18 @@
 import base64
 import binascii
 from itertools import product
-import json
 import math
 import os
 import platform
+import re
 
 from blackoutpy.errors import EQUAL_OLD_NEW_MSG, UsageError
 from blackoutpy.explore import _wrap_checker, build_full_observes
+from blackoutpy.json_input import parse_json_text
 from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
 from blackoutpy.model import load_oplog
 from blackoutpy.report import Report, format_failure_block, oplog_fingerprint
+from blackoutpy.vfs import MAX_FILE_SIZE
 from blackoutpy.saver import (
     _call_save,
     _detect_order,
@@ -37,6 +39,8 @@ from blackoutpy.worlds import (
 _REQUIRED_KEYS = frozenset(("v", "k", "log", "model", "seed", "torn", "world"))
 _OPTIONAL_KEYS = frozenset(("ff", "tears"))
 _HEX_CHARS = frozenset("0123456789abcdef")
+_BASE64URL_RE = re.compile(r"^[A-Za-z0-9_-]+={0,2}$")
+MAX_REPLAY_TOKEN_LENGTH = MAX_FILE_SIZE // 16
 
 
 def _validate_tears(data):
@@ -70,18 +74,25 @@ def decode_replay_token(token):
     """Decode and validate a bp1.<base64url> replay token into a dict."""
     if not isinstance(token, str) or not token.startswith("bp1."):
         raise UsageError("not a replay token: expected text that starts with bp1.")
+    if len(token) > MAX_REPLAY_TOKEN_LENGTH:
+        raise UsageError(
+            f"replay token is damaged: token length exceeds maximum of {MAX_REPLAY_TOKEN_LENGTH} characters"
+        )
     body = token[4:]
     if not body:
         raise UsageError("replay token is damaged: empty payload")
+    if not _BASE64URL_RE.fullmatch(body) or ("=" in body and len(body) % 4 != 0):
+        raise UsageError("replay token is damaged: invalid base64 (non-Base64URL characters or bad padding)")
     padded = body + "=" * (-len(body) % 4)
     try:
-        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+        raw = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
     except (UnicodeEncodeError, binascii.Error, ValueError) as exc:
         raise UsageError(f"replay token is damaged: invalid base64 ({exc})") from None
     try:
-        data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise UsageError(f"replay token is damaged: invalid JSON ({exc})") from None
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise UsageError(f"replay token is damaged: invalid UTF-8 ({exc})") from None
+    data = parse_json_text(text, error_prefix="replay token is damaged: invalid JSON")
     if not isinstance(data, dict):
         raise UsageError("replay token is damaged: expected a JSON object")
     if "v" not in data:

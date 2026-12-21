@@ -15,7 +15,7 @@ from blackoutpy.model import ABSENT, OpLog, load_oplog, split_path
 from blackoutpy.observe import ReadTrap, pruning_active
 from blackoutpy.session import RecordedRun, activate, run_recorded
 from blackoutpy.shrink import DEFAULT_SHRINK_CAP, shrink_world
-from blackoutpy.verdicts import VerdictRecord, combine, single
+from blackoutpy.verdicts import VerdictRecord, combine, exit_code_for_verdicts, single
 from blackoutpy.worlds import observe
 from blackoutpy.vfs import Vfs
 
@@ -325,7 +325,7 @@ def explore_properties(
         obs_dirs = [item for item in current_observes if isinstance(item, dict)]
         current_observes = sorted(obs_files) + obs_dirs
 
-    exit_code = 1 if any(r.failing_verdict is not None for r in verdicts.values()) else 0
+    exit_code = exit_code_for_verdicts(verdicts)
     return ExploreResult(
         recorded=recorded,
         log=log,

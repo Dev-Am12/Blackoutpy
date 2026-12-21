@@ -420,7 +420,7 @@ def _collect_failure_blocks(result, fsync_info):
                 failing_details[prop_name] = detail
                 timeline_text = "\n".join(block[1:]) + "\n"
                 failing_worlds.append((prop_name, p_res.log, rec.failing_verdict.failing_world, timeline_text))
-        return lines, failing_details, failing_worlds, (1 if failing_details else 0)
+        return lines, failing_details, failing_worlds, result.exit_code
     ff_idx = fsync_info["call"] if fsync_info is not None else None
     snapshots = _inode_paths_per_call(result.log)
     for prop_name in ("ATOMICITY", "DURABILITY"):

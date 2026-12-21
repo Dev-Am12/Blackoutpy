@@ -16,7 +16,7 @@ from blackoutpy.cli_args import build_parser
 from blackoutpy.errors import EQUAL_OLD_NEW_MSG, BlackoutpyError, UsageError
 from blackoutpy.explore import explore
 from blackoutpy.faults import parse_fsync_fail
-from blackoutpy.json_input import parse_json_text
+from blackoutpy.json_input import load_json_value as _load_json_value
 from blackoutpy.limits import validate_timeout
 from blackoutpy.replay import replay
 from blackoutpy.report import sanitize_text
@@ -123,22 +123,6 @@ def _check_arity(func, func_name, expected_count, role):
         ) from None
 
 
-def _parse_json_arg(raw, flag):
-    return parse_json_text(raw, error_prefix=f"invalid JSON for {flag}: {raw!r}")
-
-
-def _load_json_value(raw, file_path, flag, file_flag):
-    if raw is not None:
-        return _parse_json_arg(raw, flag)
-    try:
-        text = Path(file_path).read_text(encoding="utf-8")
-    except OSError as exc:
-        raise UsageError(f"could not read {file_flag} file {file_path!r}: {exc.strerror}") from None
-    except UnicodeDecodeError as exc:
-        raise UsageError(f"could not decode {file_flag} file {file_path!r} as UTF-8: {exc.reason}") from None
-    return parse_json_text(text, error_prefix=f"invalid JSON in {file_flag} file {file_path!r}")
-
-
 def _split_spec(spec):
     if ":" not in spec:
         return None
@@ -170,7 +154,6 @@ def _resolve_save_and_load(save_spec, load_spec):
     else:
         load_left, load_name, load_mod = save_left, load_spec, save_mod
     load_fn = _get_function(load_mod, load_left, load_name)
-
     _check_arity(save_fn, save_name, 2, "save")
     _check_arity(load_fn, load_name, 1, "load")
     return save_fn, load_fn
@@ -189,22 +172,42 @@ def _write_json_stdout(text):
         buf.flush()
     else:
         sys.stdout.write(text)
+        sys.stdout.flush()
+
+
+def _handle_stdout_oserror(exc, pipe_rc):
+    # Redirect fd 1 to devnull so interpreter-shutdown flush cannot fail with exit 120.
+    _silence_broken_pipe()
+    if _is_broken_pipe(exc):
+        return pipe_rc
+    sys.stderr.write(f"blackoutpy: error: could not write output: {sanitize_text(exc.strerror or exc)}\n")
+    return 2
+
+
+def _emit_error_json(safe_msg, exit_code):
+    try:
+        _write_json_stdout(jsonout.format_error(safe_msg, exit_code=exit_code))
+    except OSError as exc:
+        _handle_stdout_oserror(exc, exit_code)
 
 
 def _write_report_output(report, args, *, extra_line=None):
-    if args.json:
-        output = jsonout.format_report(report)
-    else:
-        output = report.text + (f"{extra_line}\n" if extra_line else "")
+    output = jsonout.format_report(report) if args.json else report.text + (f"{extra_line}\n" if extra_line else "")
     if args.out is not None:
         try:
             Path(args.out).write_text(output, encoding="utf-8", newline="\n")
         except OSError as exc:
             raise UsageError(f"could not write --out file {args.out!r}: {exc.strerror}") from None
-    if args.json:
-        _write_json_stdout(output)
-    else:
-        sys.stdout.write(output)
+    try:
+        if args.json:
+            _write_json_stdout(output)
+            if extra_line:
+                sys.stderr.write(f"{extra_line}\n")
+        else:
+            sys.stdout.write(output)
+            sys.stdout.flush()
+    except OSError as exc:
+        return _handle_stdout_oserror(exc, 0)
     return report.exit_code
 
 
@@ -320,25 +323,15 @@ def _cmd_demo(gallery_path):
         report = check_saver(save_fn, gallery.load, DEMO_OLD, DEMO_NEW)
         if sid == "S1":
             s1_report = report
-        rows.append((
-            f"{sid} {title}",
-            report.verdicts["ATOMICITY"].text,
-            report.verdicts["DURABILITY"].text,
-        ))
+        rows.append((f"{sid} {title}", report.verdicts["ATOMICITY"].text, report.verdicts["DURABILITY"].text))
 
     name_w = max(len("saver"), max(len(r[0]) for r in rows)) + 2
     atom_w = max(len("atomicity"), max(len(r[1]) for r in rows)) + 2
-    lines = [
-        DEMO_TITLE,
-        "",
-        f"  {'saver':<{name_w}}{'atomicity':<{atom_w}}durability",
-    ]
+    lines = [DEMO_TITLE, "", f"  {'saver':<{name_w}}{'atomicity':<{atom_w}}durability"]
     for label, a_text, d_text in rows:
         lines.append(f"  {label:<{name_w}}{a_text:<{atom_w}}{d_text}")
     lines.append("")
-    sys.stdout.write("\n".join(lines) + "\n")
-    sys.stdout.write(s1_report.text)
-    sys.stdout.write(DEMO_HINT + "\n")
+    _write_stdout("\n".join(lines) + "\n" + s1_report.text + DEMO_HINT + "\n")
     return 0
 
 
@@ -407,11 +400,11 @@ def _cmd_corpus(gallery_path, golden_path):
         mismatches = _diff_golden_columns(actual, by_id[sid]["expected"])
         if not mismatches:
             matches += 1
-            sys.stdout.write(f"{sid}  {title}  match\n")
+            _write_stdout(f"{sid}  {title}  match\n")
         else:
-            sys.stdout.write(f"{sid}  {title}  MISMATCH {', '.join(mismatches)}\n")
+            _write_stdout(f"{sid}  {title}  MISMATCH {', '.join(mismatches)}\n")
 
-    sys.stdout.write(f"corpus: {matches} of {len(ids)} match the golden verdicts\n")
+    _write_stdout(f"corpus: {matches} of {len(ids)} match the golden verdicts\n")
     return 0 if matches == len(ids) else 1
 
 
@@ -419,9 +412,7 @@ _build_parser = build_parser
 
 
 def _is_broken_pipe(exc):
-    if isinstance(exc, BrokenPipeError):
-        return True
-    return os.name == "nt" and isinstance(exc, OSError) and exc.errno == errno.EINVAL
+    return isinstance(exc, BrokenPipeError) or (os.name == "nt" and isinstance(exc, OSError) and exc.errno == errno.EINVAL)
 
 
 def _silence_broken_pipe():
@@ -435,8 +426,19 @@ def _silence_broken_pipe():
         pass
 
 
+class _StdoutWriteError(Exception):
+    """Sentinel wrapping an OSError originating from stdout write or flush."""
+
+
+def _write_stdout(text=None):
+    try:
+        sys.stdout.flush() if text is None else sys.stdout.write(text)
+    except OSError as exc:
+        raise _StdoutWriteError(exc) from None
+
+
 def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
-    """Run the Blackoutpy CLI and return exit code 0, 1, or 2."""
+    """Run the Blackoutpy CLI and return exit code 0, 1, 2, or 3."""
     _reconfigure_stdio()
     parser = _build_parser()
     raw_args = sys.argv[1:] if argv is None else list(argv)
@@ -457,15 +459,18 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
                 rc = _cmd_replay(args)
             elif args.command == "demo":
                 rc = _demo_runner() if _demo_runner is not None else _cmd_demo(gal_path)
+                _write_stdout()
             elif args.command == "corpus":
                 rc = _cmd_corpus(gal_path, gold_path)
+                _write_stdout()
             else:
                 parser.print_usage(sys.stderr)
                 return 2
+        except _StdoutWriteError as wrapped:
+            return _handle_stdout_oserror(wrapped.args[0], 0)
         except SystemExit as exc:
             # sys.exit(0) in checked code would otherwise end the run looking like a pass.
             raise UsageError(f"the checked code called sys.exit({exc.code!r}); no verdict") from None
-        sys.stdout.flush()
         return rc
     except KeyboardInterrupt:
         sys.stderr.write("blackoutpy: interrupted\n")
@@ -477,7 +482,7 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
         safe_msg = sanitize_text(exc)
         sys.stderr.write(f"blackoutpy: error: {safe_msg}\n")
         if json_mode:
-            _write_json_stdout(jsonout.format_error(safe_msg, exit_code=exc.exit_code))
+            _emit_error_json(safe_msg, exc.exit_code)
         return exc.exit_code
     except Exception as exc:
         if _is_broken_pipe(exc):
@@ -488,5 +493,5 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
         msg = f"internal error: {type(exc).__name__}: {sanitize_text(exc)}"
         sys.stderr.write(f"blackoutpy: {msg}\n")
         if json_mode:
-            _write_json_stdout(jsonout.format_error(msg, exit_code=2))
+            _emit_error_json(msg, 2)
         return 2

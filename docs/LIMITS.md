@@ -91,7 +91,12 @@ another way, such as through `_sqlite3`.
 
 - CLI JSON inputs (`--old`, `--new`, `--old-file`, and `--new-file`) are limited to a container nesting depth of 128
   (`{}` and `[]`, ignoring brackets inside strings). Deeper input is rejected before `json.loads()` and before the
-  user's `save()` or `load()` runs, exiting with code 2.
+  user's `save()` or `load()` runs, exiting with code 2. File inputs (`--old-file`, `--new-file`) must be regular files
+  within the 64 MiB file-size cap and are read with a bounded read.
+- `--seed` accepts unsigned 64-bit integers (`0` to `2^64 - 1`). Replay tokens are bounded to `MAX_FILE_SIZE // 16`
+  characters before base64 decoding and use the same JSON nesting and parser validation.
+- Sampled searches that find no failure return exit code `3` (inconclusive, not a proof), never `0`.
+- Only run trusted saver and loader code: Blackoutpy is a correctness-testing tool, not a security sandbox.
 - A single file is capped at 64 MiB, the total written payload per run at 16 MiB and the recorded calls per run at
   100,000. Exceeding a cap raises `UnsupportedCallError`.
 - A watchdog stops each workload run after 30 seconds and each property's checks after 120 seconds (`--timeout SECONDS`

@@ -45,7 +45,7 @@ $ python -m unittest discover -s tests   # exit 0
 
 ## Try to break it
 
-Exit codes: `0` nothing failed, `1` a failing state was found, `2` a usage or tool error (one line, no traceback).
+Exit codes: `0` exhaustive pass, `1` failure found, `2` usage or tool error (no traceback), `3` inconclusive (sampled).
 Refused calls exit `2` with a clear message; an in-place saver is simply checked:
 
 ```text
@@ -61,7 +61,7 @@ The README lists every `hostile/` file. For your own saver, copy `examples/swall
 
 | Area | What to look at | Where |
 | --- | --- | --- |
-| Functionality | One command, three exit codes, no tracebacks | README, `hostile/` |
+| Functionality | One command, four exit codes (0, 1, 2, 3), no tracebacks | README, `hostile/` |
 | Discipline Mastery (Precision) | Hostile cases with exact messages; limits | `hostile/`, `docs/LIMITS.md` |
 | | Two enumerators, real-OS comparison, checks that must fail | `docs/VERIFICATION.md` |
 | | Blind sets: `python tools/blind_eval.py --out evidence/blind_sets.json` | `blindsets/README.md` |
