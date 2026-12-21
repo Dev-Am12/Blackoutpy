@@ -2,11 +2,12 @@
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+import importlib
 import json
 import os
 import sys
 
-from blackoutpy import determinism, patch, sweep, tempdir, tripwire
+from blackoutpy import classification, determinism, patch, sweep, tempdir, tripwire
 from blackoutpy.errors import (
     BlackoutpyError,
     NondeterminismError,
@@ -25,6 +26,23 @@ from blackoutpy.vfs import Vfs
 VIRTUAL_ROOT = patch.DEFAULT_ROOT
 _NON_MUTATING_CALLS = frozenset(("fsync", "fdatasync", "fsyncdir", "ack"))
 _CURRENT_VFS = None
+
+
+def _preload_refused_modules():
+    """Import top-level MODULE_REFUSALS modules before determinism shims activate."""
+    seen = set()
+    for dotted in classification.MODULE_REFUSALS:
+        top = dotted.split(".", 1)[0]
+        if top in seen:
+            continue
+        seen.add(top)
+        try:
+            importlib.import_module(top)
+        except ImportError:
+            pass
+
+
+_preload_refused_modules()
 
 
 @dataclass(frozen=True)

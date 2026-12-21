@@ -4,9 +4,11 @@ from contextlib import contextmanager
 import os
 import sys
 
+from blackoutpy.classification import MODULE_REFUSALS
 from blackoutpy.errors import UnsupportedCallError, raise_tool_error
 
 
+_REFUSAL_EVENTS = frozenset(("sqlite3.connect", "subprocess.Popen"))
 _WATCHED_EVENTS = frozenset((
     "os.rename",
     "os.remove",
@@ -51,6 +53,8 @@ def _is_write_open(args):
 def _audit_hook(event, args):
     if not _ACTIVE or _EXEMPT > 0:
         return
+    if event in _REFUSAL_EVENTS:
+        raise_tool_error(UnsupportedCallError(f"`{event}` {MODULE_REFUSALS[event]}"))
     if event == "open":
         if not _is_write_open(args):
             return

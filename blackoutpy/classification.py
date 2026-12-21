@@ -142,7 +142,7 @@ _FCNTL_REFUSED = {
     "ioctl": "device ioctl operations are not modelled",
 }
 
-# Refusals installed only for modules already present in sys.modules at install time.
+# Refusals installed for modules preloaded by session.py (or already in sys.modules at install time).
 MODULE_REFUSALS = {
     "shutil.copytree": (
         "is not supported inside a checked save (needs directory traversal and metadata copying): "
