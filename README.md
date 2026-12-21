@@ -472,3 +472,4 @@ on thousands of random logs. The judgment calls are in [DECISIONS.md](DECISIONS.
 Repository layout: `blackoutpy/` is the package, `examples/` holds the gallery savers `S1` to `S9`, `swallow_eio.py`
 and `redundant_fsync.py`, `hostile/` the edge-case inputs, `tests/` the suite, `tools/` the reference enumerator and
 the checkers, `assets/` the images used here, `.github/` the CI workflow (eight cells).
+
