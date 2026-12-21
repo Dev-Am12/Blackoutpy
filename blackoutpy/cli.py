@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import sys
 
+from blackoutpy import emit
 from blackoutpy.enumerate import DEFAULT_SEED
 from blackoutpy.errors import EQUAL_OLD_NEW_MSG, BlackoutpyError, UsageError
 from blackoutpy.explore import explore
@@ -257,6 +258,8 @@ def _cmd_check(args):
         fsync_fail = parse_fsync_fail(args.fsync_fail)
         if args.barriers and fsync_fail is not None:
             raise UsageError("--barriers cannot be combined with --fsync-fail")
+        if args.emit_test is not None:
+            emit.validate_emit_path(args.emit_test)
         setup_files = _load_setup_files(args.setup_file)
         report = check_saver(
             save_fn,
@@ -273,11 +276,22 @@ def _cmd_check(args):
             materialize=args.materialize,
             setup_files=setup_files,
         )
+        emit_note = None
+        if args.emit_test is not None:
+            emit_note = emit.emit_if_failed(
+                args.emit_test, report, args.save, args.load,
+                old_val=old_val, new_val=new_val, order=args.order,
+                model=args.model, torn=args.torn, fsync_fail=fsync_fail,
+                seed=args.seed,
+            )
     finally:
         for k in list(sys.modules):
             if k.startswith("_blackoutpy_user_") and k not in before_user_mods:
                 sys.modules.pop(k, None)
-    return _write_report_output(report, args)
+    rc = _write_report_output(report, args)
+    if emit_note and not args.json:
+        sys.stdout.write(emit_note + "\n")
+    return rc
 
 
 def _cmd_replay(args):
@@ -461,6 +475,10 @@ def _add_check_parser(sub):
     p_check.add_argument(
         "--setup-file", action="append", default=[], metavar="NAME=PATH",
         help="Place PATH's bytes at data/NAME before save(old) runs (repeatable).",
+    )
+    p_check.add_argument(
+        "--emit-test", default=None, metavar="PATH",
+        help="Write a self-contained unittest regression file at PATH when a failure is found.",
     )
     p_check.add_argument("--json", action="store_true", help="Emit one JSON object on stdout.")
     p_check.add_argument("--out", default=None, metavar="FILE", help="Also write the report to FILE.")

@@ -149,6 +149,13 @@ For CI, add `--json` to `check` or `replay` for one sorted-key ASCII JSON object
 $ python -m blackoutpy check examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}' --json   # exit 1
 ```
 
+To turn a failing check into a regression test, pass `--emit-test PATH`. It writes a self-contained `unittest` file with
+no timestamps or absolute paths that fails until the saver passes, and writes nothing when no world fails:
+
+```text
+python -m blackoutpy check examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}' --emit-test test_saver.py
+```
+
 ## What it checks
 
 Two properties, on every crash point:
@@ -251,7 +258,7 @@ The rules are written down in [docs/MODEL.md](docs/MODEL.md) before any code exi
 <!-- BEGIN stats-block -->
 | measure | value | source |
 | --- | --- | --- |
-| Test methods | 320 | `tests/` |
+| Test methods | 325 | `tests/` |
 | Hostile and edge-case inputs | 63 | `hostile/` |
 | Golden savers with hand-checked verdicts | 9 | `tests/golden_verdicts.json` |
 | Random logs compared with the second enumerator | 5000 | `evidence/ref_diff_full.json` |

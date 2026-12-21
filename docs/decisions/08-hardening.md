@@ -73,3 +73,13 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
   - Allowing subdirectories in `NAME`: rejected to keep the option minimal and prevent path-traversal mistakes.
   - Still running the empty-file retry when `--setup-file` is provided: rejected because replacing explicit initial files with an empty `data/state.json` would hide user mistakes.
 - **Consequences:** Savers needing real prior files now check and replay cleanly without changing token format, while runs without `--setup-file` stay byte-identical.
+
+## D-83: Emit self-contained unittest regression files with --emit-test
+
+- **Decision:** Add `blackoutpy/emit.py` and `--emit-test PATH` on `check`. When `exit_code` is `1`, write a deterministic, UTF-8, LF `unittest` file that loads `FILE.py` specs relative to the emitted test file (or module specs with `importlib.import_module`), calls `blackoutpy.check_saver` with the same `old`, `new`, `order`, `model`, `torn`, `fsync_fail`, and `seed` embedded via `json.loads(repr(json.dumps(...)))`, and asserts `exit_code == 0` with `report.text` as the failure message. Refuse an existing `PATH` upfront with exit `2`. When nothing fails, write nothing and print `emit-test: nothing to write, no failing world` (suppressed in `--json` mode so stdout remains one JSON object).
+- **Context:** A failing crash-safety check should be easy to turn into a regression test in the user's own project without manual copy-paste or absolute paths.
+- **Alternatives rejected:**
+  - Embedding absolute paths to user saver files: rejected because emitted tests must stay portable across machines and match repository determinism rules.
+  - Pasting raw Python literals or f-strings from user JSON values: rejected because quotes, backslashes, newlines, or triple quotes could break syntax or inject code.
+  - Overwriting an existing file at `PATH`: rejected to avoid clobbering user tests silently.
+- **Consequences:** Failing checks produce portable, injection-safe `unittest` files with no timestamps or absolute paths, while passing checks write nothing.
