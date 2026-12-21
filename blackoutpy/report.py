@@ -298,6 +298,7 @@ def build_saver_report(
     fsync_info=None,
     barrier_info=None,
     materialize_requested=False,
+    setup_retry=False,
 ):
     """Render a deterministic ASCII report for check_saver()."""
     models_text = "strict, relaxed" if result.model == "both" else result.model
@@ -308,8 +309,13 @@ def build_saver_report(
         f"saver:      {save_name}({params_text})   argument order: {order} ({order_source})",
         f"loader:     {loader_name}(path)",
         f"scenario:   the file holds {old_repr}; {save_name}(new) runs; then the program reports success",
-        f"models:     {models_text}   torn writes: {torn_text}",
     ]
+    if setup_retry:
+        lines.append(
+            "setup:      save(old) needs an existing file; "
+            "started from an empty data/state.json and ran save(old) twice"
+        )
+    lines.append(f"models:     {models_text}   torn writes: {torn_text}")
     if fsync_info is not None and fsync_info["mode"] == "single":
         tail = " and save() did not catch it" if fsync_info["escaped"] else ""
         lines.append(f"fsync-fail:  call {fsync_info['call']} of {fsync_info['total']} raised EIO{tail}")

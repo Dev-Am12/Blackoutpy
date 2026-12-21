@@ -8,7 +8,7 @@ import math
 import os
 import platform
 
-from blackoutpy.errors import UsageError, WorkloadError
+from blackoutpy.errors import UsageError
 from blackoutpy.explore import _wrap_checker, build_full_observes
 from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
 from blackoutpy.model import load_oplog
@@ -16,11 +16,10 @@ from blackoutpy.report import Report, format_failure_block, oplog_fingerprint
 from blackoutpy.saver import (
     _call_save,
     _detect_order,
-    _DISAGREE_TAIL,
     _make_atomicity_check,
     _make_durability_check,
+    _record_old_state,
     _sanity_load,
-    _snapshot_vfs,
 )
 from blackoutpy.session import ack, run_recorded
 from blackoutpy.shrink import is_legal_world
@@ -209,24 +208,9 @@ def replay(token, save, load, old, new, order=None, *, timeout=DEFAULT_WORKLOAD_
     seed = data["seed"]
     resolved_order, order_source, _ = _detect_order(save, order)
 
-    def _run_old(root):
-        _call_save(save, os.path.join(root, "data", "state.json"), old, resolved_order)
-
-    try:
-        old_run = run_recorded(
-            _run_old, dirs=["data"], funcs=(save, load), timeout=workload_timeout, seed=seed
-        )
-    except WorkloadError as exc:
-        if order_source == "default" and isinstance(exc.__cause__, TypeError):
-            raise UsageError(f"{exc}; {_DISAGREE_TAIL}") from exc.__cause__
-        raise
-    _sanity_load(
-        old_run.vfs, old_run.root, load, old, "save(old)",
-        funcs=(save, load), timeout=checks_timeout,
+    base_dirs, base_files, _ = _record_old_state(
+        save, load, old, resolved_order, order_source, workload_timeout, checks_timeout, seed
     )
-    base_dirs, base_files = _snapshot_vfs(old_run.vfs)
-    if "data" not in base_dirs:
-        base_dirs.insert(0, "data")
 
     def _run_main(root):
         _call_save(save, os.path.join(root, "data", "state.json"), new, resolved_order)

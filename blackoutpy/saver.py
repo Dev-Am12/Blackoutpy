@@ -8,6 +8,7 @@ from blackoutpy.enumerate import DEFAULT_MAX_STATES, DEFAULT_SEED
 from blackoutpy.errors import (
     EQUAL_OLD_NEW_MSG,
     BlackoutpyError,
+    UnsupportedCallError,
     UsageError,
     WorkloadError,
     get_recorded_errors,
@@ -16,7 +17,13 @@ from blackoutpy.errors import (
 from blackoutpy.barriers import barrier_report
 from blackoutpy.explore import explore_properties
 from blackoutpy.faults import parse_fsync_fail
-from blackoutpy.limits import DEFAULT_CHECKS_TIMEOUT, DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
+from blackoutpy.limits import (
+    DEFAULT_CHECKS_TIMEOUT,
+    DEFAULT_WORKLOAD_TIMEOUT,
+    TimeLimitError,
+    time_limit,
+    validate_timeout,
+)
 from blackoutpy.materialize import materialize_report, validate_materialize_dir
 from blackoutpy.observe import ReadTrap
 from blackoutpy.report import build_saver_report, shorten
@@ -49,6 +56,10 @@ _VALUE_NAMES = frozenset((
 _DISAGREE_TAIL = (
     "the saver and the loader disagree even without a power cut; "
     "check the argument order (order=) and that the values round-trip through load"
+)
+_IN_PLACE_RETRY_SUFFIX = (
+    "; Blackoutpy builds the old state by running save(old) on an empty disk, "
+    "then retries with an empty data/state.json already present, and both failed"
 )
 
 
@@ -184,23 +195,46 @@ def _validate_check_args(timeout, fsync_fail, barriers, materialize, old, new):
     return workload_timeout, checks_timeout, resolved_ff
 
 
-def _record_old_state(save, load, old, resolved_order, order_source, workload_timeout, checks_timeout, seed):
-    def _run_old(root):
-        _call_save(save, os.path.join(root, "data", "state.json"), old, resolved_order)
-
-    try:
-        old_run = run_recorded(
-            _run_old, dirs=["data"], funcs=(save, load), timeout=workload_timeout, seed=seed
-        )
-    except WorkloadError as exc:
-        if order_source == "default" and isinstance(exc.__cause__, TypeError):
-            raise UsageError(f"{exc}; {_DISAGREE_TAIL}") from exc.__cause__
-        raise
+def _record_old_state_once(run_fn, save, load, old, files, workload_timeout, checks_timeout, seed):
+    old_run = run_recorded(
+        run_fn, dirs=["data"], files=files, funcs=(save, load), timeout=workload_timeout, seed=seed
+    )
     _sanity_load(old_run.vfs, old_run.root, load, old, "save(old)", funcs=(save, load), timeout=checks_timeout)
     base_dirs, base_files = _snapshot_vfs(old_run.vfs)
     if "data" not in base_dirs:
         base_dirs.insert(0, "data")
     return base_dirs, base_files
+
+
+def _record_old_state(save, load, old, resolved_order, order_source, workload_timeout, checks_timeout, seed):
+    def _run_old(root):
+        _call_save(save, os.path.join(root, "data", "state.json"), old, resolved_order)
+
+    def _run_old_twice(root):
+        target = os.path.join(root, "data", "state.json")
+        _call_save(save, target, old, resolved_order)
+        _call_save(save, target, old, resolved_order)
+
+    try:
+        base_dirs, base_files = _record_old_state_once(
+            _run_old, save, load, old, None, workload_timeout, checks_timeout, seed
+        )
+        return base_dirs, base_files, False
+    except WorkloadError as exc:
+        if order_source == "default" and isinstance(exc.__cause__, TypeError):
+            raise UsageError(f"{exc}; {_DISAGREE_TAIL}") from exc.__cause__
+        if not isinstance(exc.__cause__, FileNotFoundError):
+            raise
+        try:
+            base_dirs, base_files = _record_old_state_once(
+                _run_old_twice, save, load, old, {"data/state.json": b""},
+                workload_timeout, checks_timeout, seed,
+            )
+            return base_dirs, base_files, True
+        except (UnsupportedCallError, TimeLimitError):
+            raise
+        except Exception as retry_exc:
+            raise WorkloadError(f"{exc}{_IN_PLACE_RETRY_SUFFIX}") from retry_exc
 
 
 def _fault_observes(fault_run, clean_observes, save, load, new, checks_timeout):
@@ -275,6 +309,7 @@ def _run_each_fsync_report(clean_run, clean_observes, run_main, base_dirs, base_
     return build_saver_report(
         cfg["save_name"], cfg["params_text"], cfg["resolved_order"], cfg["order_source"],
         cfg["loader_name"], cfg["old"], combined_res, fsync_info=fsync_info,
+        setup_retry=cfg["setup_retry"],
     )
 
 
@@ -294,6 +329,7 @@ def _explore_and_report(main_run, initial_observes, properties, save, load, cfg,
         cfg["save_name"], cfg["params_text"], cfg["resolved_order"], cfg["order_source"],
         cfg["loader_name"], cfg["old"], result, fsync_info=fsync_info, barrier_info=barrier_info,
         materialize_requested=cfg["materialize"] is not None,
+        setup_retry=cfg["setup_retry"],
     )
     if cfg["materialize"] is not None and report.failing_worlds:
         materialize_report(cfg["materialize"], report)
@@ -334,9 +370,10 @@ def check_saver(
         "params_text": params_text, "resolved_order": resolved_order, "order_source": order_source,
         "old": old, "new": new,
     }
-    base_dirs, base_files = _record_old_state(
+    base_dirs, base_files, setup_retry = _record_old_state(
         save, load, old, resolved_order, order_source, workload_timeout, checks_timeout, seed
     )
+    cfg["setup_retry"] = setup_retry
     run_main, clean_run, clean_observes = _run_clean_save(save, load, new, base_dirs, base_files, cfg)
     properties = {
         "ATOMICITY": _make_atomicity_check(load, old, new),
