@@ -61,7 +61,7 @@ The README lists every `hostile/` file. For your own saver, copy `examples/swall
 
 | Area | What to look at | Where |
 | --- | --- | --- |
-| Functionality | One command, three exit codes, no tracebacks | README, `hostile/` |
+| Functionality | One command, four exit codes (0, 1, 2, 3), no tracebacks | README, `hostile/` |
 | Discipline Mastery (Precision) | Hostile cases with exact messages; limits | `hostile/`, `docs/LIMITS.md` |
 | | Two enumerators, real-OS comparison, checks that must fail | `docs/VERIFICATION.md` |
 | | Blind sets: `python tools/blind_eval.py --out evidence/blind_sets.json` | `blindsets/README.md` |

@@ -6,6 +6,7 @@ from itertools import product
 import math
 import os
 import platform
+import re
 
 from blackoutpy.errors import EQUAL_OLD_NEW_MSG, UsageError
 from blackoutpy.explore import _wrap_checker, build_full_observes
@@ -38,6 +39,7 @@ from blackoutpy.worlds import (
 _REQUIRED_KEYS = frozenset(("v", "k", "log", "model", "seed", "torn", "world"))
 _OPTIONAL_KEYS = frozenset(("ff", "tears"))
 _HEX_CHARS = frozenset("0123456789abcdef")
+_BASE64URL_RE = re.compile(r"^[A-Za-z0-9_-]+={0,2}$")
 MAX_REPLAY_TOKEN_LENGTH = MAX_FILE_SIZE // 16
 
 
@@ -79,9 +81,11 @@ def decode_replay_token(token):
     body = token[4:]
     if not body:
         raise UsageError("replay token is damaged: empty payload")
+    if not _BASE64URL_RE.fullmatch(body) or ("=" in body and len(body) % 4 != 0):
+        raise UsageError("replay token is damaged: invalid base64 (non-Base64URL characters or bad padding)")
     padded = body + "=" * (-len(body) % 4)
     try:
-        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+        raw = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
     except (UnicodeEncodeError, binascii.Error, ValueError) as exc:
         raise UsageError(f"replay token is damaged: invalid base64 ({exc})") from None
     try:

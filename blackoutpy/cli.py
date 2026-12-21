@@ -172,11 +172,13 @@ def _write_json_stdout(text):
         buf.flush()
     else:
         sys.stdout.write(text)
+        sys.stdout.flush()
 
 
 def _handle_stdout_oserror(exc, pipe_rc):
+    # Redirect fd 1 to devnull so interpreter-shutdown flush cannot fail with exit 120.
+    _silence_broken_pipe()
     if _is_broken_pipe(exc):
-        _silence_broken_pipe()
         return pipe_rc
     sys.stderr.write(f"blackoutpy: error: could not write output: {sanitize_text(exc.strerror or exc)}\n")
     return 2
@@ -203,6 +205,7 @@ def _write_report_output(report, args, *, extra_line=None):
                 sys.stderr.write(f"{extra_line}\n")
         else:
             sys.stdout.write(output)
+            sys.stdout.flush()
     except OSError as exc:
         return _handle_stdout_oserror(exc, 0)
     return report.exit_code
@@ -320,19 +323,11 @@ def _cmd_demo(gallery_path):
         report = check_saver(save_fn, gallery.load, DEMO_OLD, DEMO_NEW)
         if sid == "S1":
             s1_report = report
-        rows.append((
-            f"{sid} {title}",
-            report.verdicts["ATOMICITY"].text,
-            report.verdicts["DURABILITY"].text,
-        ))
+        rows.append((f"{sid} {title}", report.verdicts["ATOMICITY"].text, report.verdicts["DURABILITY"].text))
 
     name_w = max(len("saver"), max(len(r[0]) for r in rows)) + 2
     atom_w = max(len("atomicity"), max(len(r[1]) for r in rows)) + 2
-    lines = [
-        DEMO_TITLE,
-        "",
-        f"  {'saver':<{name_w}}{'atomicity':<{atom_w}}durability",
-    ]
+    lines = [DEMO_TITLE, "", f"  {'saver':<{name_w}}{'atomicity':<{atom_w}}durability"]
     for label, a_text, d_text in rows:
         lines.append(f"  {label:<{name_w}}{a_text:<{atom_w}}{d_text}")
     lines.append("")
@@ -419,9 +414,7 @@ _build_parser = build_parser
 
 
 def _is_broken_pipe(exc):
-    if isinstance(exc, BrokenPipeError):
-        return True
-    return os.name == "nt" and isinstance(exc, OSError) and exc.errno == errno.EINVAL
+    return isinstance(exc, BrokenPipeError) or (os.name == "nt" and isinstance(exc, OSError) and exc.errno == errno.EINVAL)
 
 
 def _silence_broken_pipe():
@@ -433,6 +426,15 @@ def _silence_broken_pipe():
             os.close(devnull)
     except Exception:
         pass
+
+
+def _run_with_stdout_guard(fn):
+    try:
+        rc = fn()
+        sys.stdout.flush()
+        return rc
+    except OSError as exc:
+        return _handle_stdout_oserror(exc, 0)
 
 
 def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
@@ -456,16 +458,16 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
             elif args.command == "replay":
                 rc = _cmd_replay(args)
             elif args.command == "demo":
-                rc = _demo_runner() if _demo_runner is not None else _cmd_demo(gal_path)
+                fn = _demo_runner if _demo_runner is not None else lambda: _cmd_demo(gal_path)
+                rc = _run_with_stdout_guard(fn)
             elif args.command == "corpus":
-                rc = _cmd_corpus(gal_path, gold_path)
+                rc = _run_with_stdout_guard(lambda: _cmd_corpus(gal_path, gold_path))
             else:
                 parser.print_usage(sys.stderr)
                 return 2
         except SystemExit as exc:
             # sys.exit(0) in checked code would otherwise end the run looking like a pass.
             raise UsageError(f"the checked code called sys.exit({exc.code!r}); no verdict") from None
-        sys.stdout.flush()
         return rc
     except KeyboardInterrupt:
         sys.stderr.write("blackoutpy: interrupted\n")

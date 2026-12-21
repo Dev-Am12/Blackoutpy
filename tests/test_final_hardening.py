@@ -216,7 +216,7 @@ class FinalHardeningTests(unittest.TestCase):
 
     def test_p2_json_stdout_errors_and_emit_notice_on_stderr(self):
         """BrokenPipe/ENOSPC on JSON output fail cleanly; --emit-test --json notifies on stderr."""
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=str(Path(GALLERY).resolve().parents[1])) as tmp:
             emit_path = Path(tmp) / "unused_test.py"
             out_buf = io.StringIO()
             err_buf = io.StringIO()
@@ -226,7 +226,7 @@ class FinalHardeningTests(unittest.TestCase):
                     "--old", '{"a": 1}', "--new", '{"a": 2}',
                     "--emit-test", str(emit_path), "--json",
                 ])
-            self.assertEqual(rc, 0)
+            self.assertEqual(rc, 0, msg=err_buf.getvalue())
             payload = json.loads(out_buf.getvalue())
             self.assertEqual(payload["exit_code"], 0)
             self.assertIn(emit.NOTHING_TO_WRITE_MSG, err_buf.getvalue())
@@ -247,6 +247,103 @@ class FinalHardeningTests(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("could not write output", err_buf.getvalue())
         self.assertNotIn("internal error", err_buf.getvalue())
+
+    def test_p0_final_stdout_flush_enospc_and_broken_pipe(self):
+        """Final stdout flush ENOSPC exits 2 once with no internal error; BrokenPipe exits 0 quietly."""
+        class _FailFlushStdout(io.StringIO):
+            def __init__(self, exc):
+                super().__init__()
+                self._exc = exc
+
+            def flush(self):
+                raise self._exc
+
+        enospc_err = io.StringIO()
+        out_enospc = _FailFlushStdout(OSError(errno.ENOSPC, "No space left on device"))
+        with contextlib.redirect_stdout(out_enospc), contextlib.redirect_stderr(enospc_err):
+            rc = cli.main(["demo"])
+        self.assertEqual(rc, 2, msg=enospc_err.getvalue())
+        self.assertEqual(enospc_err.getvalue().count("could not write output"), 1, msg=enospc_err.getvalue())
+        self.assertNotIn("internal error", enospc_err.getvalue())
+
+        pipe_err = io.StringIO()
+        out_pipe = _FailFlushStdout(BrokenPipeError("broken pipe"))
+        with contextlib.redirect_stdout(out_pipe), contextlib.redirect_stderr(pipe_err):
+            rc = cli.main(["demo"])
+        self.assertEqual(rc, 0, msg=pipe_err.getvalue())
+        self.assertEqual(pipe_err.getvalue(), "")
+
+        # Ensure report stdout ENOSPC does not emit a duplicate error on a second flush.
+        dup_err = io.StringIO()
+        out_dup = _FailFlushStdout(OSError(errno.ENOSPC, "No space left on device"))
+        with contextlib.redirect_stdout(out_dup), contextlib.redirect_stderr(dup_err):
+            rc = cli.main(["check", f"{GALLERY}:s5_save", "load", "--old", "1", "--new", "2"])
+        self.assertEqual(rc, 2, msg=dup_err.getvalue())
+        self.assertEqual(dup_err.getvalue().count("could not write output"), 1, msg=dup_err.getvalue())
+        self.assertNotIn("internal error", dup_err.getvalue())
+
+    def test_p0_posix_dev_full_stdout(self):
+        """POSIX /dev/full in text and JSON mode exits 2 once with no internal error or exit 120."""
+        if not os.path.exists("/dev/full"):
+            self.skipTest("POSIX-only: /dev/full is not available on this host")
+        for args in (
+            ["demo"],
+            ["check", f"{GALLERY}:s5_save", "load", "--old", "1", "--new", "2", "--json"],
+        ):
+            with self.subTest(args=args), open("/dev/full", "wb") as dev_full:
+                proc = subprocess.run(
+                    [sys.executable, "-m", "blackoutpy", *args],
+                    cwd=str(REPO_ROOT),
+                    stdout=dev_full,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    check=False,
+                )
+            self.assertEqual(proc.returncode, 2, msg=proc.stderr)
+            self.assertEqual(proc.stderr.count("could not write output"), 1, msg=proc.stderr)
+            self.assertNotIn("internal error", proc.stderr)
+            self.assertNotIn("Exception ignored", proc.stderr)
+
+    def test_p0_cross_drive_emit_test_still_refused(self):
+        """Genuinely unrelatable cross-drive saver/--emit-test paths remain refused with exit 2."""
+        err_buf = io.StringIO()
+        with mock.patch.object(os.path, "relpath", side_effect=ValueError("Paths don't have the same drive")):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err_buf):
+                rc = cli.main([
+                    "check", f"{GALLERY}:s5_save", "load",
+                    "--old", '{"a": 1}', "--new", '{"a": 2}',
+                    "--emit-test", "unused_test.py",
+                ])
+        self.assertEqual(rc, 2)
+        self.assertIn("cannot compute relative path", err_buf.getvalue())
+
+    def test_p1_replay_token_strict_base64url(self):
+        """decode_replay_token rejects trailing/embedded non-Base64URL chars and bad padding."""
+        payload = json.dumps({
+            "v": 1, "k": 1, "log": "0" * 16, "model": "strict",
+            "seed": 0, "torn": False, "world": [0],
+        }, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        padded_b64 = base64.urlsafe_b64encode(payload).decode("ascii")
+        unpadded_b64 = padded_b64.rstrip("=")
+
+        # Unpadded (current encoder) and properly padded legacy tokens both decode.
+        self.assertEqual(decode_replay_token("bp1." + unpadded_b64)["model"], "strict")
+        self.assertEqual(decode_replay_token("bp1." + padded_b64)["model"], "strict")
+
+        bad_tokens = (
+            ("trailing_junk", "bp1." + unpadded_b64 + "!!!"),
+            ("embedded_bang", "bp1." + unpadded_b64[:4] + "!" + unpadded_b64[4:]),
+            ("embedded_space", "bp1." + unpadded_b64[:4] + " " + unpadded_b64[4:]),
+            ("extra_padding", "bp1." + unpadded_b64 + "==="),
+            ("mid_padding", "bp1." + unpadded_b64[:4] + "=" + unpadded_b64[4:]),
+        )
+        if padded_b64.endswith("=="):
+            bad_tokens += (("short_padding", "bp1." + unpadded_b64 + "="),)
+        for name, bad in bad_tokens:
+            with self.subTest(case=name):
+                with self.assertRaises(UsageError) as ctx:
+                    decode_replay_token(bad)
+                self.assertIn("invalid base64", str(ctx.exception))
 
     def test_p2_allow_abbrev_disabled(self):
         """Abbreviated CLI flags are rejected with exit 2 while full options still work."""
