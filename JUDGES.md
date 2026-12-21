@@ -64,15 +64,14 @@ The README lists every `hostile/` file. For your own saver, copy `examples/swall
 | Functionality | One command, three exit codes, no tracebacks | README, `hostile/` |
 | Discipline Mastery (Precision) | Hostile cases with exact messages; limits | `hostile/`, `docs/LIMITS.md` |
 | | Two enumerators, real-OS comparison, checks that must fail | `docs/VERIFICATION.md` |
+| | Blind sets: `python tools/blind_eval.py --out evidence/blind_sets.json` | `blindsets/README.md` |
 | Code Quality | Stdlib only, module map, rejected alternatives | `docs/ARCHITECTURE.md`, `DECISIONS.md` |
 | | Specification written before the code | `docs/MODEL.md` |
 | Innovation | Failed fsync, barrier necessity, torn writes, replay | README, the three extras above |
 
 ## Platform notes
-
-- **Windows:** the directory-sync model is the POSIX one; the named differences from NTFS are in
-  `evidence/conformance_full_nt.json`.
-- **macOS and Linux:** `tools/kill_crosscheck.py` runs in CI and compares process-crash worlds with a real `SIGKILL`;
+- **Windows:** directory sync follows POSIX; NTFS differences are in `evidence/conformance_full_nt.json`.
+- **macOS and Linux:** `tools/kill_crosscheck.py` checks real `SIGKILL`;
   POSIX conformance is in `evidence/conformance_full_posix.json`.
 
 ## Where to look in the code

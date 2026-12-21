@@ -223,11 +223,42 @@ def _check_verification_rows(readme_text, root):
     return errors
 
 
+def _check_blind_sets(readme_text, root):
+    parts = gen_readme_tables._split_markers(
+        readme_text, gen_readme_tables.BLIND_BEGIN_MARKER, gen_readme_tables.BLIND_END_MARKER
+    )
+    if parts is None:
+        return ["missing blind-sets-table markers in README.md"]
+    errors = []
+    ev_dir = root / "evidence"
+    for fname in ("blind_sets.json", "blind_sets_torn.json"):
+        ev_path = ev_dir / fname
+        if not ev_path.is_file():
+            errors.append(f"missing evidence/{fname}")
+            continue
+        data = json.loads(ev_path.read_text(encoding="utf-8"))
+        summary = data.get("summary", {})
+        if summary.get("disagreements", 0) != 0:
+            errors.append(f"evidence/{fname}: disagreements={summary.get('disagreements')}")
+        if summary.get("refused", 0) != 0:
+            errors.append(f"evidence/{fname}: refused={summary.get('refused')}")
+    if errors:
+        return errors
+    expected = "\n" + gen_readme_tables.render_blind_table(ev_dir) + "\n"
+    if parts[1] != expected:
+        return ["README blind-sets table does not match evidence/blind_sets*.json"]
+    return []
+
+
 def check_evidence_numbers(repo_root):
-    """Check (c): numbers in Verification and conformance tables match evidence JSON."""
+    """Check (c): numbers in Verification, conformance, and blind-sets tables match evidence JSON."""
     root = Path(repo_root)
     readme_text = (root / "README.md").read_text(encoding="utf-8")
-    errors = _check_conformance_rows(readme_text, root) + _check_verification_rows(readme_text, root)
+    errors = (
+        _check_conformance_rows(readme_text, root)
+        + _check_verification_rows(readme_text, root)
+        + _check_blind_sets(readme_text, root)
+    )
     return (False, "; ".join(errors)) if errors else (True, "verification and conformance numbers match evidence JSON")
 
 

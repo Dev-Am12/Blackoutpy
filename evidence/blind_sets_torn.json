@@ -1,0 +1,237 @@
+{
+  "savers": [
+    {
+      "atomicity": "UNSAFE",
+      "author_believes": "",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set1/savers:save_1"
+    },
+    {
+      "atomicity": "UNSAFE",
+      "author_believes": "",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set1/savers:save_2"
+    },
+    {
+      "atomicity": "UNSAFE",
+      "author_believes": "",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set1/savers:save_3"
+    },
+    {
+      "atomicity": "UNSAFE",
+      "author_believes": "",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set1/savers:save_4"
+    },
+    {
+      "atomicity": "DEPENDS ON FILESYSTEM",
+      "author_believes": "",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set1/savers:save_5"
+    },
+    {
+      "atomicity": "SAFE",
+      "author_believes": "",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set1/savers:save_6"
+    },
+    {
+      "atomicity": "SAFE",
+      "author_believes": "",
+      "durability": "SAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set1/savers:save_7"
+    },
+    {
+      "atomicity": "SAFE",
+      "author_believes": "",
+      "durability": "SAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set1/savers:save_8"
+    },
+    {
+      "atomicity": "SAFE",
+      "author_believes": "safe",
+      "durability": "SAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_chatgpt/saver_01"
+    },
+    {
+      "atomicity": "SAFE",
+      "author_believes": "safe",
+      "durability": "SAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_chatgpt/saver_02"
+    },
+    {
+      "atomicity": "SAFE",
+      "author_believes": "safe",
+      "durability": "SAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_chatgpt/saver_03"
+    },
+    {
+      "atomicity": "UNSAFE",
+      "author_believes": "not safe",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_chatgpt/saver_04"
+    },
+    {
+      "atomicity": "SAFE",
+      "author_believes": "not safe",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_chatgpt/saver_05"
+    },
+    {
+      "atomicity": "DEPENDS ON FILESYSTEM",
+      "author_believes": "safe",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_chatgpt/saver_06"
+    },
+    {
+      "atomicity": "DEPENDS ON FILESYSTEM",
+      "author_believes": "safe",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_chatgpt/saver_07"
+    },
+    {
+      "atomicity": "UNSAFE",
+      "author_believes": "safe",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_chatgpt/saver_08"
+    },
+    {
+      "atomicity": "DEPENDS ON FILESYSTEM",
+      "author_believes": "safe",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_chatgpt/saver_09"
+    },
+    {
+      "atomicity": "UNSAFE",
+      "author_believes": "safe",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_chatgpt/saver_10"
+    },
+    {
+      "atomicity": "SAFE",
+      "author_believes": "safe",
+      "durability": "SAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_gemini/saver_01"
+    },
+    {
+      "atomicity": "SAFE",
+      "author_believes": "safe",
+      "durability": "SAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_gemini/saver_02"
+    },
+    {
+      "atomicity": "SAFE",
+      "author_believes": "safe",
+      "durability": "SAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_gemini/saver_03"
+    },
+    {
+      "atomicity": "UNSAFE",
+      "author_believes": "not safe",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_gemini/saver_04"
+    },
+    {
+      "atomicity": "DEPENDS ON FILESYSTEM",
+      "author_believes": "safe",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_gemini/saver_05"
+    },
+    {
+      "atomicity": "DEPENDS ON FILESYSTEM",
+      "author_believes": "safe",
+      "durability": "SAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_gemini/saver_06"
+    },
+    {
+      "atomicity": "DEPENDS ON FILESYSTEM",
+      "author_believes": "safe",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_gemini/saver_07"
+    },
+    {
+      "atomicity": "SAFE",
+      "author_believes": "safe",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_gemini/saver_08"
+    },
+    {
+      "atomicity": "SAFE",
+      "author_believes": "safe",
+      "durability": "SAFE",
+      "outcome": "verdict",
+      "referee": "agrees",
+      "saver": "set2_gemini/saver_09"
+    },
+    {
+      "atomicity": "UNSAFE",
+      "author_believes": "not safe",
+      "durability": "UNSAFE",
+      "outcome": "verdict",
+      "referee": "not run: too many worlds",
+      "saver": "set2_gemini/saver_10"
+    }
+  ],
+  "summary": {
+    "disagreements": 0,
+    "not_refereed": 1,
+    "referee_agrees": 27,
+    "refused": 0,
+    "savers": 28,
+    "torn": true,
+    "verdicts": 28
+  }
+}

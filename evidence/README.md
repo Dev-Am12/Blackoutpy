@@ -16,6 +16,8 @@ edited by hand. Numbers quoted in the documentation come from these files.
 | `ref_diff_full.json` | Random logs compared between the production and the second enumerator | `python tools/diff_reference.py --full` |
 | `conformance_full_nt.json` | Simulator against the real OS on Windows | `python tools/conformance.py --programs 5000 --out evidence/conformance_full_nt.json` |
 | `conformance_full_posix.json` | Simulator against the real OS on Linux | `python tools/conformance.py --programs 5000 --out evidence/conformance_full_posix.json` |
+| `blind_sets.json` | Blind-set savers checked and refereed (torn off) | `python tools/blind_eval.py --out evidence/blind_sets.json` |
+| `blind_sets_torn.json` | Blind-set savers checked and refereed (torn on) | `python tools/blind_eval.py --torn --out evidence/blind_sets_torn.json` |
 
 ## Reading a file
 

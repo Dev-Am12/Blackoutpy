@@ -152,3 +152,12 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
   - Keeping `tears` omitted below `MAX_REPLAY_CANDIDATES`: rejected because `replay` could choose a different torn write than `check` printed (as demonstrated with two unforced multi-sector writes).
   - Discarding partial shrink progress on hitting `max_checks`: rejected because returning the smallest confirmed failing world is strictly more useful and still carries `hit_cap=True`.
 - **Consequences:** Torn replay tokens always reproduce their exact tear choices (including `S6`), old tokens without `tears` continue to replay, and `--out` errors stay single-object JSON.
+
+## D-91: Align emit-test wording, regular-file setup checks, and API size caps
+
+- **Decision:** Describe `--emit-test` output as a "standalone unittest file that uses blackoutpy" instead of "self-contained"; remove the unused `shutil` import and dead `shutil.rmtree` entry from `sweep.py`; restore/remove the `sys.modules` entry if an emitted `_load_file_module` fails during `exec_module`; refuse equal resolved `--materialize` and `--emit-test` paths before running the check; include the `emit-test: nothing to write` line in `--out` as well as stdout (still suppressed in `--json` mode); include `total_pairs` and `pairs_truncated` on `barrier_report`'s early return; delegate `NaN` in `determinism._sleep` to `real_sleep` so it matches CPython's `ValueError`; and require regular files (`stat.S_ISREG`) for `--setup-file` while enforcing `MAX_FILE_SIZE` and `MAX_TOTAL_WRITTEN` in `saver.normalize_setup_files`.
+- **Context:** Cleanup review found minor mismatches across CLI validation, API parity, emitted module cleanup, barrier return shape, NaN sleep handling, and wording.
+- **Alternatives rejected:**
+  - Hard-coding CPython's `NaN` error string in `determinism._sleep`: rejected because delegating to `real_sleep(secs)` stays exact across Python versions and hosts.
+  - Checking `--setup-file` only in the CLI: rejected because direct Python API callers of `check_saver()` and `replay()` must obey the same `Vfs` caps.
+- **Consequences:** CLI and Python API enforce consistent validation, emitted loaders clean up failed imports, and `barrier_report` always returns the same key set.

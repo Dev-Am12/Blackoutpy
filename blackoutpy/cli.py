@@ -8,6 +8,7 @@ import inspect
 import json
 import os
 from pathlib import Path
+import stat
 import sys
 
 from blackoutpy import emit, jsonout
@@ -195,8 +196,11 @@ def _write_json_stdout(text):
         sys.stdout.write(text)
 
 
-def _write_report_output(report, args):
-    output = jsonout.format_report(report) if args.json else report.text
+def _write_report_output(report, args, *, extra_line=None):
+    if args.json:
+        output = jsonout.format_report(report)
+    else:
+        output = report.text + (f"{extra_line}\n" if extra_line else "")
     if args.out is not None:
         try:
             Path(args.out).write_text(output, encoding="utf-8", newline="\n")
@@ -223,9 +227,12 @@ def _load_setup_files(specs):
             raise UsageError(f"duplicate --setup-file name {name!r}")
         src = Path(raw_path)
         try:
-            size = src.stat().st_size
+            st = src.stat()
         except OSError as exc:
             raise UsageError(f"could not read --setup-file {raw_path!r}: {exc.strerror or exc}") from None
+        if not stat.S_ISREG(st.st_mode):
+            raise UsageError(f"--setup-file {raw_path!r} is not a regular file")
+        size = st.st_size
         if size > MAX_FILE_SIZE:
             raise UsageError(f"--setup-file {name!r} exceeds maximum file size ({size} > {MAX_FILE_SIZE} bytes)")
         if total_bytes + size > MAX_TOTAL_WRITTEN:
@@ -252,6 +259,10 @@ def _cmd_check(args):
         if args.barriers and fsync_fail is not None:
             raise UsageError("--barriers cannot be combined with --fsync-fail")
         if args.emit_test is not None:
+            if args.materialize is not None and Path(args.materialize).resolve() == Path(args.emit_test).resolve():
+                raise UsageError(
+                    f"--materialize and --emit-test cannot use the same path ({args.emit_test})"
+                )
             emit.validate_emit_path(args.emit_test, args.save, args.load)
         setup_files = _load_setup_files(args.setup_file)
         report = check_saver(
@@ -281,10 +292,7 @@ def _cmd_check(args):
         for k in list(sys.modules):
             if k.startswith("_blackoutpy_user_") and k not in before_user_mods:
                 sys.modules.pop(k, None)
-    rc = _write_report_output(report, args)
-    if emit_note and not args.json:
-        sys.stdout.write(emit_note + "\n")
-    return rc
+    return _write_report_output(report, args, extra_line=emit_note)
 
 
 def _cmd_replay(args):
