@@ -14,6 +14,7 @@ This index lists every real judgment call made while building Blackoutpy, with t
   - [Limits, shrinking, replay and observation](#limits-shrinking-replay-and-observation)
   - [Failure model and documentation checks](#failure-model-and-documentation-checks)
   - [Scope decisions](#scope-decisions)
+  - [Hardening](#hardening)
 
 ## Decisions that shape the project
 
@@ -167,3 +168,16 @@ File: [`docs/decisions/07-scope-decisions.md`](docs/decisions/07-scope-decisions
 | [D-70](docs/decisions/07-scope-decisions.md#d-70-evaluate-barrier-necessity-per-recorded-non-failed-sync-call-and-redundant-pairs) | Evaluate barrier necessity per recorded non-failed sync call and redundant pairs |
 | [D-71](docs/decisions/07-scope-decisions.md#d-71-materialize-failing-worlds-as-full-trees-under-atomicity-and-durability) | Materialize failing worlds as full trees under atomicity/ and durability/ |
 | [D-72](docs/decisions/07-scope-decisions.md#d-72-cut-the-speculative-patchpy-refactor) | Cut the speculative patch.py refactor |
+
+### Hardening
+
+File: [`docs/decisions/08-hardening.md`](docs/decisions/08-hardening.md)
+
+| Id | Title |
+|---|---|
+| [D-75](docs/decisions/08-hardening.md#d-75-preload-refused-modules-and-guard-them-with-the-audit-hook) | Preload refused modules and guard them with the audit hook |
+| [D-76](docs/decisions/08-hardening.md#d-76-build-the-old-state-for-in-place-savers-by-retrying-from-an-empty-file) | Build the old state for in-place savers by retrying from an empty file |
+| [D-77](docs/decisions/08-hardening.md#d-77-record-tear-points-only-for-large-torn-worlds-materialize-with-fsync-fail) | Record tear points only for large torn worlds; materialize with fsync-fail |
+| [D-78](docs/decisions/08-hardening.md#d-78-escape-user-text-bound-echoed-values-handle-interrupts-and-closed-pipes) | Escape user text, bound echoed values, handle interrupts and closed pipes |
+| [D-79](docs/decisions/08-hardening.md#d-79-one-timeout-injection-then-a-hard-exit-on-the-command-line-only) | One timeout injection, then a hard exit on the command line only |
+| [D-80](docs/decisions/08-hardening.md#d-80-generate-the-measured-evidence-table-and-pin-quoted-output) | Generate the measured-evidence table and pin quoted output |

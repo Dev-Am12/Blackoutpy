@@ -21,6 +21,8 @@ CONTRAST_BEGIN_MARKER = "<!-- BEGIN contrast-table -->"
 CONTRAST_END_MARKER = "<!-- END contrast-table -->"
 GALLERY_BEGIN_MARKER = "<!-- BEGIN gallery-table -->"
 GALLERY_END_MARKER = "<!-- END gallery-table -->"
+STATS_BEGIN_MARKER = "<!-- BEGIN stats-block -->"
+STATS_END_MARKER = "<!-- END stats-block -->"
 
 _DESCRIPTIONS = {
     "accepted_chmod_utime.py": "chmod and utime run as counted no-ops",
@@ -37,6 +39,12 @@ _DESCRIPTIONS = {
     "endless_loop_load.py": "endless loop in load stopped by watchdog",
     "endless_loop_save.py": "endless loop in save stopped by watchdog",
     "fallback_load.py": "fallback .bak expands observes",
+    "forged_verdict_text.py": "a loader message cannot forge a verdict line",
+    "in_place_needs_content.py": "saver that needs real prior content",
+    "in_place_rplus.py": "in-place r+b saver gets its old state",
+    "lazy_sqlite.py": "sqlite3 imported inside save is refused",
+    "lazy_subprocess.py": "subprocess imported inside save is refused",
+    "swallowed_timeout.py": "a swallowed timeout still fails",
     "fsync_fail_bad_arg.py": "non-integer --fsync-fail rejected",
     "fsync_fail_zero.py": "zero --fsync-fail rejected",
     "listdir_load.py": "os.listdir in load does not expand observation set",
@@ -182,6 +190,69 @@ def render_gallery_table(golden_path=DEFAULT_GOLDEN):
     return "\n".join(rows)
 
 
+def _count_test_methods(tests_dir):
+    """Count test* methods of classes in tests/test_*.py without running them."""
+    total = 0
+    for path in sorted(Path(tests_dir).glob("test_*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                total += sum(
+                    isinstance(item, ast.FunctionDef) and item.name.startswith("test")
+                    for item in node.body
+                )
+    return total
+
+
+def _count_ci_cells(workflow_path):
+    lines = Path(workflow_path).read_text(encoding="utf-8").splitlines()
+    return sum(line.strip().startswith("- os:") for line in lines)
+
+
+def _programs_text(evidence_dir):
+    by_platform = {}
+    for path in sorted(Path(evidence_dir).glob("conformance_full_*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        by_platform[data["platform"]] = data["programs"]
+    if len(set(by_platform.values())) == 1:
+        return str(next(iter(by_platform.values())))
+    return ", ".join(f"{name} {count}" for name, count in by_platform.items())
+
+
+def render_stats_table(repo_root=REPO_ROOT):
+    """Render the README measured-evidence table from the repository's own files."""
+    root = Path(repo_root)
+    golden = json.loads((root / "tests" / "golden_verdicts.json").read_text(encoding="utf-8"))
+    diff = json.loads((root / "evidence" / "ref_diff_full.json").read_text(encoding="utf-8"))
+    diff_src = "`evidence/ref_diff_full.json`"
+    rows = (
+        ("Test methods", _count_test_methods(root / "tests"), "`tests/`"),
+        ("Hostile and edge-case inputs", len(list((root / "hostile").glob("*.py"))), "`hostile/`"),
+        ("Golden savers with hand-checked verdicts", len(golden["savers"]), "`tests/golden_verdicts.json`"),
+        ("Random logs compared with the second enumerator", diff["logs"], diff_src),
+        ("Crash points compared", diff["crash_points"], diff_src),
+        ("Differences between the two enumerators", diff["differences"], diff_src),
+        ("Random programs run on the real OS, per platform", _programs_text(root / "evidence"),
+         "`evidence/conformance_full_nt.json`"),
+        ("CI cells (3 operating systems, Python 3.11 to 3.14)",
+         _count_ci_cells(root / ".github" / "workflows" / "ci.yml"), "`.github/workflows/ci.yml`"),
+    )
+    body = [f"| {name} | {value} | {source} |" for name, value, source in rows]
+    return "\n".join(["| measure | value | source |", "| --- | --- | --- |", *body])
+
+
+def check_stats_readme(readme_path=DEFAULT_README):
+    """Return (exit_code, message) comparing README's stats table to the repository."""
+    return _check_region(
+        readme_path, STATS_BEGIN_MARKER, STATS_END_MARKER, render_stats_table(), "stats table",
+    )
+
+
+def write_stats_readme(readme_path=DEFAULT_README):
+    """Replace the README stats marker region with generated output."""
+    return _write_region(readme_path, STATS_BEGIN_MARKER, STATS_END_MARKER, render_stats_table())
+
+
 def _check_region(readme_path, begin, end, expected_body, label):
     text = Path(readme_path).read_text(encoding="utf-8")
     parts = _split_markers(text, begin, end)
@@ -307,6 +378,7 @@ def main(argv=None):
         (CONTRAST_BEGIN_MARKER, lambda: check_contrast_readme(args.readme), lambda: write_contrast_readme(args.readme)),
         (GALLERY_BEGIN_MARKER, lambda: check_gallery_readme(args.readme), lambda: write_gallery_readme(args.readme)),
         (CONF_BEGIN_MARKER, lambda: check_conformance_readme(args.readme), lambda: write_conformance_readme(args.readme)),
+        (STATS_BEGIN_MARKER, lambda: check_stats_readme(args.readme), lambda: write_stats_readme(args.readme)),
     ]
     if args.check:
         rc, msg = check_readme(args.readme, args.hostile_dir)

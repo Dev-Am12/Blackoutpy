@@ -111,6 +111,10 @@ def load(path):                 # how your program reads the file back
 python -m blackoutpy check my_saver.py:save load --old '{"a": 1}' --new '{"a": 2}'
 ```
 
+A saver that updates an existing file in place (`r+b`, or renaming the old file to `.bak` first) works too. When
+`save(old)` finds no file on the empty disk, Blackoutpy starts again from an empty `data/state.json`, runs `save(old)`
+twice, and says so on a `setup:` line. A saver that needs real earlier content is not handled, and exits 2 saying why.
+
 The same call on a gallery saver, which you can run right now:
 
 ```text
@@ -136,7 +140,8 @@ python -m blackoutpy replay <token> examples/gallery.py:s1_save load --old '{"a"
 ```
 
 Exit codes: `0` no failing world found; `1` failing world found (`DEPENDS ON FILESYSTEM` counts as `1`);
-`2` tool, workload, or usage error (no traceback for user mistakes).
+`2` tool, workload, or usage error (no traceback for user mistakes); `130` interrupted with Ctrl-C. Text that comes
+from your code, such as an exception message, is escaped to printable ASCII, so it cannot imitate a verdict line.
 
 ## What it checks
 
@@ -205,7 +210,7 @@ barriers:   each fsync, fdatasync and directory fsync call is removed in turn
 
 `--torn` tests partial sector-aligned writes. `--materialize DIR` writes each failing property's full persisted tree
 and a `TIMELINE.txt` into an empty or new folder `DIR`, so you can open the broken state with your own tools. It leaves
-`DIR` uncreated when nothing fails.
+`DIR` uncreated when nothing fails. It also works with `--fsync-fail`.
 
 ```text
 $ python -m blackoutpy check examples/gallery.py:s3_save load --old '{"a": 1}' --new '{"a": 2}' --torn   # exit 1
@@ -240,8 +245,8 @@ The rules are written down in [docs/MODEL.md](docs/MODEL.md) before any code exi
 <!-- BEGIN stats-block -->
 | measure | value | source |
 | --- | --- | --- |
-| Test methods | 279 | `tests/` |
-| Hostile and edge-case inputs | 57 | `hostile/` |
+| Test methods | 313 | `tests/` |
+| Hostile and edge-case inputs | 63 | `hostile/` |
 | Golden savers with hand-checked verdicts | 9 | `tests/golden_verdicts.json` |
 | Random logs compared with the second enumerator | 5000 | `evidence/ref_diff_full.json` |
 | Crash points compared | 123808 | `evidence/ref_diff_full.json` |
@@ -321,8 +326,13 @@ stale.
 | `endless_loop_load.py` | endless loop in load stopped by watchdog | 2 | `ran longer than` |
 | `endless_loop_save.py` | endless loop in save stopped by watchdog | 2 | `ran longer than` |
 | `fallback_load.py` | fallback .bak expands observes | 1 | `observation: expanded to include data/state.json.bak` |
+| `forged_verdict_text.py` | a loader message cannot forge a verdict line | 1 | `x\x1b[2J\nATOMICITY   SAFE` |
 | `fsync_fail_bad_arg.py` | non-integer --fsync-fail rejected | 2 | `invalid value for --fsync-fail: 'x'` |
 | `fsync_fail_zero.py` | zero --fsync-fail rejected | 2 | `invalid value for --fsync-fail: '0'` |
+| `in_place_needs_content.py` | saver that needs real prior content | 2 | `then retries with an empty data/state.json` |
+| `in_place_rplus.py` | in-place r+b saver gets its old state | 0 | `save(old) needs an existing file` |
+| `lazy_sqlite.py` | sqlite3 imported inside save is refused | 2 | `sqlite3.connect` |
+| `lazy_subprocess.py` | subprocess imported inside save is refused | 2 | `subprocess.Popen` |
 | `listdir_load.py` | os.listdir in load does not expand observation set | 0 | `ATOMICITY   SAFE` |
 | `long_filename.py` | 180-character filename in safe save | 0 | `ATOMICITY   SAFE` |
 | `mod_asyncio.py` | asyncio.run refused by name | 2 | `asyncio.run` |
@@ -351,6 +361,7 @@ stale.
 | `replay_missing_key.py` | replay rejects token missing required keys | 2 | `replay token is damaged:` |
 | `replay_too_large.py` | replay caps torn-write combinations | 2 | `too many torn-write combinations` |
 | `slow_load.py` | load sleeping past checks timeout | 2 | `ran longer than` |
+| `swallowed_timeout.py` | a swallowed timeout still fails | 2 | `ran longer than` |
 | `ten_thousand_one_byte_writes.py` | ten thousand 1-byte buffered writes | 0 | `ATOMICITY   SAFE` |
 | `text_mode_newline_twin.py` | text-mode write with newline twin | 0 | `ATOMICITY   SAFE` |
 | `tripwire_real_open.py` | pre-captured open stopped by tripwire | 2 | `a real file operation escaped the simulation` |
@@ -380,7 +391,8 @@ The honest list, short version. The full list with reasons is in [docs/LIMITS.md
 - Directory durability is a statement about the POSIX model. Windows has no documented way to flush a directory, so a
   saver that skips the flush on Windows is checked without it there.
 - Threads, signals, `mmap`, subprocesses, `sqlite3`, links, directory renames and disk-full errors are not modelled.
-  A call outside the supported set is refused with a message that names it; it is never approximated silently.
+  A call outside the supported set is refused with a message that names it; it is never approximated silently. The
+  exception is code that goes around Python, such as `ctypes` or another C extension, which is not intercepted.
 - A buffered write is split the way the running interpreter splits it, which changed in Python 3.13 for a write of
   exactly the buffer size, so a verdict is about your code on the interpreter that ran it. Every report prints it.
 - The cause text for a failure is generic: it does not yet tell a missing fsync from a failed one.
@@ -400,11 +412,12 @@ What we did not verify: the internals of simloom, outagefs and the commercial to
 
 ## Use of AI
 
-Claude Sonnet 5.5 (Anthropic) planned the project and reviewed each step. The code was written by two coding agents,
-Gemini Helium and GPT 6 Luna. The author chose the project and the lane, made every product decision, ran every
-verification command, and checked each step's code against the specification. The specification was written before
-the code. An independent second enumerator, written from the specification alone in a separate agent session, is
-compared with the production one on thousands of random logs. The judgment calls are in [DECISIONS.md](DECISIONS.md).
+Claude Sonnet 5.5 (Anthropic) planned the project and reviewed each step. The code was written by two coding
+agents, Gemini Helium and GPT 6 Luna; Claude also wrote some late fixes, tests and documentation edits. The author
+chose the project and the lane, made every product decision, ran every verification command, and checked each
+step's code against the specification. The specification was written before the code. An independent second
+enumerator, written from the specification alone in a separate agent session, is compared with the production one
+on thousands of random logs. The judgment calls are in [DECISIONS.md](DECISIONS.md).
 
 ## Documentation
 

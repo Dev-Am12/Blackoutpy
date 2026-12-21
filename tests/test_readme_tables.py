@@ -49,6 +49,19 @@ class ReadmeTablesTests(unittest.TestCase):
             rc, _message = gen_readme_tables.check_conformance_readme(copy_path)
             self.assertEqual(rc, 1)
 
+    def test_readme_stats_block_matches_repository_and_drift_control(self):
+        """README stats block equals the generator; an edited number fails."""
+        rc, message = gen_readme_tables.check_stats_readme(README_PATH)
+        self.assertEqual(rc, 0, msg=message)
+        original = README_PATH.read_text(encoding="utf-8")
+        tampered = original.replace("| Test methods | ", "| Test methods | 1", 1)
+        self.assertNotEqual(tampered, original)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_path = Path(tmp) / "README.md"
+            copy_path.write_text(tampered, encoding="utf-8", newline="\n")
+            rc, _message = gen_readme_tables.check_stats_readme(copy_path)
+            self.assertEqual(rc, 1)
+
     def test_readme_contrast_table_matches_generator(self):
         """README.md contrast-table region matches tests/golden_verdicts.json."""
         rc, message = gen_readme_tables.check_contrast_readme(README_PATH)

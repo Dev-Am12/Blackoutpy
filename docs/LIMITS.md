@@ -37,7 +37,12 @@ is either enforced by a test or is a stated boundary of the model. The short ver
 
 Threads and signals; `mmap`; subprocesses; `sqlite3`; hard links and symlinks; permissions, ownership and timestamps
 (see the next section); directory renames (refused with `VfsUnsupportedError` naming the operation); disk-full errors;
-crashes during recovery; sector sizes other than 512; reordering below the units of MODEL.md section 5.
+crashes during recovery; sector sizes other than 512; reordering below the units of MODEL.md section 5. Calls made
+through `ctypes` or another C extension are not intercepted, so they reach the real system unseen.
+
+The old state is built by running `save(old)` on an empty disk. If that raises `FileNotFoundError`, it is retried once
+from an empty `data/state.json`, calling `save(old)` twice, and the report prints a `setup:` line. A saver that needs
+real earlier content, or other files already in place, is not handled.
 
 ## Accepted without modelling
 
@@ -65,9 +70,11 @@ library's fast paths fall back to `open()`. On macOS `posix._fcopyfile`, `chflag
 
 Every public callable of `os`, `posix`/`nt`, `io` and `fcntl` has exactly one class: modelled, pure, read-only
 passthrough, accepted, or refused. A name that has no class is refused. The message names the call and says what to
-do instead. Modules are refused when they are already imported at session start: `subprocess.Popen` (which also stops
-`run`, `call`, `check_call` and `check_output`), `mmap.mmap`, `sqlite3.connect`, `threading.Thread.start` (internal
-threads excepted) and `asyncio.run`. `uuid.uuid1` and `uuid.getnode` are refused as well.
+do instead. Some module functions are refused too, also when the module is first imported inside `save()`:
+`subprocess.Popen` (which also stops `run`, `call`, `check_call` and `check_output`), `mmap.mmap`, `sqlite3.connect`,
+`threading.Thread.start` (internal threads excepted), `asyncio.run`, `shutil.copytree`, `shutil.rmtree`, `uuid.uuid1`
+and `uuid.getnode`. The audit-hook tripwire also stops `sqlite3.connect` and `subprocess.Popen` when they are reached
+another way, such as through `_sqlite3`.
 
 ## Guards and their residual gaps
 
@@ -75,7 +82,6 @@ threads excepted) and `asyncio.run`. `uuid.uuid1` and `uuid.getnode` are refused
   truncates, links, chmods and utimes that escaped the simulation, and records the error even if the code caught it.
 - Residual gap: Python emits no audit event for `os.write`, `os.pwrite`, `os.ftruncate`, `os.fsync` or `os.sync`. A real
   descriptor opened before a session started is therefore not guarded.
-- Residual gap: a lazy import of a refused module inside a checked `save()` escapes installation.
 - Aliases are swept one level deep (function defaults, closures, the module's globals and the classes it defines).
   A deeper alias is not swept; the tripwire catches the real call it makes.
 
@@ -86,11 +92,14 @@ threads excepted) and `asyncio.run`. `uuid.uuid1` and `uuid.getnode` are refused
 - A watchdog stops each workload run after 30 seconds and each property's checks after 120 seconds (`--timeout SECONDS`
   adjusts it; checks get four times that) with `TimeLimitError` (exit 2). Code blocked inside one C call cannot be
   interrupted until it returns to Python bytecode.
+- Code that catches the timeout and keeps running (a loop with a bare `except:`) is ended by the command line tool five
+  seconds later with exit 2. `check_saver()` used as a library never ends your process, so it cannot stop such a loop.
 - While a session is active the clocks (`time`, `monotonic`, `perf_counter`, `process_time`, `thread_time` and their
   `_ns` forms), `random`, `secrets`, `os.urandom`, `os.getpid` and `tempfile` names are seeded from the session seed.
   `time.sleep` really sleeps and advances the shimmed clocks.
 - Not seeded: `datetime.datetime.now` (implemented in C) and `from time import time` aliases. Use `time.time()`.
-- A replay token that would need more than 65,536 torn-write combinations is refused with exit 2.
+- When a torn failure would need more than 65,536 combinations to search, its replay token records the tear points and
+  replays directly. A token without them that needs that many is refused with exit 2.
 
 ## Observation contract and pruning
 

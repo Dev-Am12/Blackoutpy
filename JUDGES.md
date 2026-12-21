@@ -1,7 +1,6 @@
 # Evaluator's guide
 
-Needs Python 3.11 or newer and nothing else. `python tools/claim_check.py` re-runs every command on this page and in
-the README, so none of it is untested.
+Needs Python 3.11 or newer and nothing else. `python tools/claim_check.py` re-runs the commands here and in the README.
 
 ## Five minutes
 
@@ -47,15 +46,16 @@ $ python -m unittest discover -s tests   # exit 0
 ## Try to break it
 
 Exit codes: `0` nothing failed, `1` a failing state was found, `2` a usage or tool error (one line, no traceback).
-These saver files do hostile things; each ends with a clear message and exit `2`:
+Refused calls exit `2` with a clear message; an in-place saver is simply checked:
 
 ```text
 $ python -m blackoutpy check hostile/write_outside_root.py:save load --old '{"a": 1}' --new '{"a": 2}'   # exit 2
 $ python -m blackoutpy check hostile/mod_subprocess.py:save load --old '{"a": 1}' --new '{"a": 2}'   # exit 2
+$ python -m blackoutpy check hostile/lazy_sqlite.py:save load --old 1 --new 2   # exit 2
+$ python -m blackoutpy check hostile/in_place_rplus.py:save load --old 1 --new 2   # exit 0
 ```
 
-Every file in `hostile/` states its expected exit code and message; the README lists them all. To test your own
-saver, copy `examples/swallow_eio.py`, change `save` and `load`, and run it as above.
+The README lists every `hostile/` file. For your own saver, copy `examples/swallow_eio.py` and run it as above.
 
 ## Where each scoring area is evidenced
 

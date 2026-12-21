@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 import unittest
 import sys
@@ -73,8 +74,48 @@ _run_cmd = claim_check.run_cmd
 _CMD_RE = claim_check.CMD_RE
 
 
+_SNIPPET_SECTIONS = ("### One failure in full", "## Three things worth trying")
+
+
+def _section(text, heading):
+    """Return the text of one README section, up to the next heading of the same or higher level."""
+    level = len(heading) - len(heading.lstrip("#"))
+    body = text[text.index(heading) + len(heading):]
+    end = re.search(rf"(?m)^#{{1,{level}}} ", body)
+    return body[: end.start()] if end else body
+
+
+def _stale_snippet_lines(text):
+    """Return quoted output lines that no command in the same section really prints."""
+    stale = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for heading in _SNIPPET_SECTIONS:
+            printed, quoted = "", []
+            for _context, info, lines in claim_check.parse_blocks(_section(text, heading)):
+                matches = [claim_check.CMD_RE.match(line) for line in lines]
+                for match in filter(None, matches):
+                    argv = claim_check.to_argv(match.group(1), False)
+                    if "--materialize" in argv:
+                        argv[argv.index("--materialize") + 1] = str(Path(tmp) / "out")
+                    printed += subprocess.run(
+                        argv, cwd=REPO_ROOT, capture_output=True, text=True, timeout=120, check=False,
+                    ).stdout
+                if info == "text" and not any(matches):
+                    quoted += [line for line in lines if line.strip() and "..." not in line]
+            stale += [line for line in quoted if line not in printed]
+    return stale
+
+
 class DocsCommandsTests(unittest.TestCase):
     """Verify README.md and JUDGES.md commands, output snippet, and prose rules."""
+
+    def test_readme_output_snippets_are_real(self):
+        """Quoted report lines in the README appear in real output; an altered line is caught."""
+        original = README_PATH.read_text(encoding="utf-8")
+        self.assertEqual(_stale_snippet_lines(original), [])
+        tampered = original.replace("(1 of 1 calls load-bearing)", "(2 of 2 calls load-bearing)", 1)
+        self.assertNotEqual(tampered, original)
+        self.assertTrue(_stale_snippet_lines(tampered))
 
     def test_docs_exist_and_follow_prose_rules(self):
         """Ensure README.md and JUDGES.md exist, stay <=120 chars/line, and leak no private files."""
