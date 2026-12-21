@@ -6,6 +6,7 @@ from itertools import combinations
 from blackoutpy.enumerate import DEFAULT_MAX_STATES, DEFAULT_SEED
 from blackoutpy.explore import explore_properties
 from blackoutpy.limits import DEFAULT_CHECKS_TIMEOUT
+from blackoutpy.report import sanitize_text
 from blackoutpy.session import RecordedRun
 
 
@@ -31,7 +32,7 @@ def _drop_calls(oplog, drop_indices):
 
 def _format_site(kind, site):
     fname, lineno, func = _UNKNOWN_SITE if site is None else site
-    return f"{kind} {fname}:{lineno} {func}"
+    return f"{kind} {sanitize_text(fname)}:{lineno} {sanitize_text(func)}"
 
 
 def _raises_rank(cand_verdicts, base_verdicts):
@@ -83,10 +84,12 @@ def _group_entries(recorded, tested_indices, load_bearing_set):
     return entries
 
 
-def _render_lines(entries, pairs, total_barriers, truncated):
+def _render_lines(entries, pairs, total_barriers, truncated, total_pairs=0, pairs_truncated=False):
     lines = ["barriers:   each fsync, fdatasync and directory fsync call is removed in turn"]
     if truncated:
         lines.append(f"barriers:   tested first {MAX_BARRIERS} of {total_barriers} barriers")
+    if pairs_truncated:
+        lines.append(f"barriers:   tested first {MAX_PAIRS} of {total_pairs} redundant barrier pairs")
     if not entries:
         lines.append("  no fsync, fdatasync or directory fsync call was recorded")
         return lines
@@ -139,13 +142,16 @@ def _find_needed_pairs(recorded, redundant, properties, kwargs, base_verdicts):
     pairs = []
     calls = recorded.oplog["calls"]
     sites = recorded.sites
-    for idx_a, idx_b in list(combinations(redundant, 2))[:MAX_PAIRS]:
+    all_pairs = list(combinations(redundant, 2))
+    total_pairs = len(all_pairs)
+    pairs_truncated = total_pairs > MAX_PAIRS
+    for idx_a, idx_b in all_pairs[:MAX_PAIRS]:
         cand = _explore_without(recorded, {idx_a, idx_b}, properties, kwargs)
         if _raises_rank(cand.verdicts, base_verdicts):
             site_a = sites[idx_a] if idx_a < len(sites) and sites[idx_a] is not None else _UNKNOWN_SITE
             site_b = sites[idx_b] if idx_b < len(sites) and sites[idx_b] is not None else _UNKNOWN_SITE
             pairs.append((calls[idx_a]["call"], site_a, calls[idx_b]["call"], site_b))
-    return pairs
+    return pairs, total_pairs, pairs_truncated
 
 
 def barrier_report(
@@ -176,10 +182,13 @@ def barrier_report(
         }
     all_indices, tested_indices, truncated = _select_barrier_indices(recorded.oplog["calls"])
     load_bearing, redundant = _rank_single_barriers(recorded, tested_indices, properties, kwargs, base_verdicts)
-    pairs = _find_needed_pairs(recorded, redundant, properties, kwargs, base_verdicts)
+    pairs, total_pairs, pairs_truncated = _find_needed_pairs(
+        recorded, redundant, properties, kwargs, base_verdicts
+    )
     entries = _group_entries(recorded, tested_indices, load_bearing)
-    lines = _render_lines(entries, pairs, len(all_indices), truncated)
+    lines = _render_lines(entries, pairs, len(all_indices), truncated, total_pairs, pairs_truncated)
     return {
         "entries": entries, "pairs": pairs, "truncated": truncated,
-        "total_barriers": len(all_indices), "tested_barriers": len(tested_indices), "lines": lines,
+        "total_barriers": len(all_indices), "tested_barriers": len(tested_indices),
+        "total_pairs": total_pairs, "pairs_truncated": pairs_truncated, "lines": lines,
     }

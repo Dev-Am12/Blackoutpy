@@ -29,6 +29,7 @@ from blackoutpy.vfs import VfsUnsupportedError
 
 
 DEFAULT_ROOT = r"Z:\__blackoutpy__\root" if os.name == "nt" else "/__blackoutpy__/root"
+_READ_ONLY_MODES = frozenset(("r", "rb", "rt", "br", "tr"))
 
 _BASE_MODULES = patch_stubs.BASE_MODULES
 _DEFAULT_DENY_MODULES = patch_stubs.DEFAULT_DENY_MODULES
@@ -145,7 +146,7 @@ def _make_open_replacements(fds, root, orig):
                 fds, file, mode=mode, buffering=buffering, encoding=encoding, errors=errors,
                 newline=newline, closefd=closefd, opener=opener, resolve=lambda p: map_path(p, root),
             )
-        if mode in ("r", "rb", "rt") and opener is None:
+        if mode in _READ_ONLY_MODES and opener is None:
             return orig["builtins.open"](file, mode, buffering, encoding, errors, newline, closefd, opener)
         _reject_outside(file, root)
 

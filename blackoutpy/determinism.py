@@ -9,6 +9,7 @@ import uuid  # noqa: F401  (imported so patch.install always installs uuid.uuid1
 
 FIXED_PID = 12345
 _STEP_NS = 1_000_000
+_SLEEP_SLICE_SECS = 0.05
 _WALL_BASE_NS = 1_700_000_000_000_000_000
 _MONO_BASE_NS = 1_000_000_000_000
 
@@ -91,7 +92,14 @@ def _install_clocks(seed_off, saved_attrs):
         def _sleep(secs):
             if secs < 0:
                 raise ValueError("sleep length must be non-negative")
-            real_sleep(secs)
+            if secs == 0:
+                real_sleep(0)
+            else:
+                remaining = secs
+                while remaining > 0:
+                    chunk = _SLEEP_SLICE_SECS if remaining > _SLEEP_SLICE_SECS else remaining
+                    real_sleep(chunk)
+                    remaining -= chunk
             advance = int(secs * 1_000_000_000)
             if advance > 0:
                 for key in counters:
