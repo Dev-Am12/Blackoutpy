@@ -262,7 +262,7 @@ The rules are written down in [docs/MODEL.md](docs/MODEL.md) before any code exi
 <!-- BEGIN stats-block -->
 | measure | value | source |
 | --- | --- | --- |
-| Test methods | 368 | `tests/` |
+| Test methods | 371 | `tests/` |
 | Hostile and edge-case inputs | 63 | `hostile/` |
 | Golden savers with hand-checked verdicts | 9 | `tests/golden_verdicts.json` |
 | Random logs compared with the second enumerator | 5000 | `evidence/ref_diff_full.json` |
@@ -273,6 +273,33 @@ The rules are written down in [docs/MODEL.md](docs/MODEL.md) before any code exi
 <!-- END stats-block -->
 
 Each layer, and what it does and does not show, is described in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+
+## Blind sets
+
+Independent savers written by AI sessions that never saw this repository (`set1`, `set2_chatgpt`, `set2_gemini`; details
+and limits in [blindsets/README.md](blindsets/README.md)), checked and refereed against `tools/ref_enumerator.py` on
+a real temporary directory:
+
+<!-- BEGIN blind-sets-table -->
+Across 28 blind savers: 28 verdicts, 0 refused, 0 disagreements.
+Referee agreed on 28 of 28 (torn off) and 27 of 28 (torn on, 1 not refereed due to world count).
+
+| set | savers | verdicts | refused | referee agrees | referee agrees (torn) | believed safe, not SAFE/SAFE |
+| --- | --- | --- | --- | --- | --- | --- |
+| `set1` | 8 | 8 | 0 | 8 | 8 | n/a |
+| `set2_chatgpt` | 10 | 10 | 0 | 10 | 10 | 5 of 8 |
+| `set2_gemini` | 10 | 10 | 0 | 10 | 9 | 4 of 8 |
+| **total** | 28 | 28 | 0 | 28 | 27 | 9 of 16 |
+<!-- END blind-sets-table -->
+
+## Blind sets
+
+Independent savers written by AI sessions that never saw this repository (`set1`, `set2_chatgpt`, `set2_gemini`; details
+and limits in [blindsets/README.md](blindsets/README.md)), checked and refereed against `tools/ref_enumerator.py` on
+a real temporary directory:
+
+<!-- BEGIN blind-sets-table -->
+<!-- END blind-sets-table -->
 
 ## Verification
 

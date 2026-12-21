@@ -23,6 +23,8 @@ GALLERY_BEGIN_MARKER = "<!-- BEGIN gallery-table -->"
 GALLERY_END_MARKER = "<!-- END gallery-table -->"
 STATS_BEGIN_MARKER = "<!-- BEGIN stats-block -->"
 STATS_END_MARKER = "<!-- END stats-block -->"
+BLIND_BEGIN_MARKER = "<!-- BEGIN blind-sets-table -->"
+BLIND_END_MARKER = "<!-- END blind-sets-table -->"
 
 _DESCRIPTIONS = {
     "accepted_chmod_utime.py": "chmod and utime run as counted no-ops",
@@ -219,6 +221,75 @@ def _programs_text(evidence_dir):
     return ", ".join(f"{name} {count}" for name, count in by_platform.items())
 
 
+def _group_blind_rows(rows):
+    groups = {}
+    for row in rows:
+        set_name = row["saver"].split("/", 1)[0]
+        groups.setdefault(set_name, []).append(row)
+    return groups
+
+
+def render_blind_table(evidence_dir=DEFAULT_EVIDENCE_DIR):
+    """Render headline counts and per-set blind evaluation table from evidence JSON."""
+    ev_dir = Path(evidence_dir)
+    base = json.loads((ev_dir / "blind_sets.json").read_text(encoding="utf-8"))
+    torn = json.loads((ev_dir / "blind_sets_torn.json").read_text(encoding="utf-8"))
+    base_groups = _group_blind_rows(base["savers"])
+    torn_groups = _group_blind_rows(torn["savers"])
+    bs, ts = base["summary"], torn["summary"]
+    headline = (
+        f"Across {bs['savers']} blind savers: {bs['verdicts']} verdicts, {bs['refused']} refused, "
+        f"{bs['disagreements'] + ts['disagreements']} disagreements.\n"
+        f"Referee agreed on {bs['referee_agrees']} of {bs['verdicts']} (torn off) and "
+        f"{ts['referee_agrees']} of {ts['verdicts']} (torn on, {ts['not_refereed']} not refereed "
+        f"due to world count)."
+    )
+    rows = [
+        "| set | savers | verdicts | refused | referee agrees | referee agrees (torn) | believed safe, not SAFE/SAFE |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    total_believed = total_missed = 0
+    for set_name in sorted(base_groups):
+        b_rows = base_groups[set_name]
+        t_rows = torn_groups.get(set_name, [])
+        believed = sum(r["author_believes"] == "safe" for r in b_rows)
+        missed = sum(
+            r["author_believes"] == "safe"
+            and not (r["atomicity"] == "SAFE" and r["durability"] == "SAFE")
+            for r in b_rows
+        )
+        total_believed += believed
+        total_missed += missed
+        belief_cell = f"{missed} of {believed}" if believed else "n/a"
+        rows.append(
+            f"| `{set_name}` | {len(b_rows)} | "
+            f"{sum(r['outcome'] == 'verdict' for r in b_rows)} | "
+            f"{sum(r['outcome'] == 'refused' for r in b_rows)} | "
+            f"{sum(r.get('referee') == 'agrees' for r in b_rows)} | "
+            f"{sum(r.get('referee') == 'agrees' for r in t_rows)} | {belief_cell} |"
+        )
+    rows.append(
+        f"| **total** | {bs['savers']} | {bs['verdicts']} | {bs['refused']} | "
+        f"{bs['referee_agrees']} | {ts['referee_agrees']} | {total_missed} of {total_believed} |"
+    )
+    return "\n".join([headline, "", *rows])
+
+
+def check_blind_readme(readme_path=DEFAULT_README, evidence_dir=DEFAULT_EVIDENCE_DIR):
+    """Return (exit_code, message) comparing README's blind-sets table to evidence JSON."""
+    return _check_region(
+        readme_path, BLIND_BEGIN_MARKER, BLIND_END_MARKER,
+        render_blind_table(evidence_dir), "blind-sets table",
+    )
+
+
+def write_blind_readme(readme_path=DEFAULT_README, evidence_dir=DEFAULT_EVIDENCE_DIR):
+    """Replace the README blind-sets marker region with generated output."""
+    return _write_region(
+        readme_path, BLIND_BEGIN_MARKER, BLIND_END_MARKER, render_blind_table(evidence_dir),
+    )
+
+
 def render_stats_table(repo_root=REPO_ROOT):
     """Render the README measured-evidence table from the repository's own files."""
     root = Path(repo_root)
@@ -378,6 +449,7 @@ def main(argv=None):
         (CONTRAST_BEGIN_MARKER, lambda: check_contrast_readme(args.readme), lambda: write_contrast_readme(args.readme)),
         (GALLERY_BEGIN_MARKER, lambda: check_gallery_readme(args.readme), lambda: write_gallery_readme(args.readme)),
         (CONF_BEGIN_MARKER, lambda: check_conformance_readme(args.readme), lambda: write_conformance_readme(args.readme)),
+        (BLIND_BEGIN_MARKER, lambda: check_blind_readme(args.readme), lambda: write_blind_readme(args.readme)),
         (STATS_BEGIN_MARKER, lambda: check_stats_readme(args.readme), lambda: write_stats_readme(args.readme)),
     ]
     if args.check:
