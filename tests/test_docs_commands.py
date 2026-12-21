@@ -88,21 +88,17 @@ def _section(text, heading):
 def _stale_snippet_lines(text):
     """Return quoted output lines that no command in the same section really prints."""
     stale = []
-    with tempfile.TemporaryDirectory() as tmp:
-        for heading in _SNIPPET_SECTIONS:
-            printed, quoted = "", []
-            for _context, info, lines in claim_check.parse_blocks(_section(text, heading)):
-                matches = [claim_check.CMD_RE.match(line) for line in lines]
-                for match in filter(None, matches):
-                    argv = claim_check.to_argv(match.group(1), False)
-                    if "--materialize" in argv:
-                        argv[argv.index("--materialize") + 1] = str(Path(tmp) / "out")
-                    printed += subprocess.run(
-                        argv, cwd=REPO_ROOT, capture_output=True, text=True, timeout=120, check=False,
-                    ).stdout
-                if info == "text" and not any(matches):
-                    quoted += [line for line in lines if line.strip() and "..." not in line]
-            stale += [line for line in quoted if line not in printed]
+    for heading in _SNIPPET_SECTIONS:
+        printed, quoted = "", []
+        for _context, info, lines in claim_check.parse_blocks(_section(text, heading)):
+            matches = [claim_check.CMD_RE.match(line) for line in lines]
+            for match in filter(None, matches):
+                argv = claim_check.to_argv(match.group(1), False)
+                proc = claim_check.run_cmd_cached(argv)
+                printed += proc.stdout.decode("utf-8", "replace")
+            if info == "text" and not any(matches):
+                quoted += [line for line in lines if line.strip() and "..." not in line]
+        stale += [line for line in quoted if line not in printed]
     return stale
 
 
@@ -132,7 +128,7 @@ class DocsCommandsTests(unittest.TestCase):
         blocks = _extract_section_blocks(readme, "Run it")
         self.assertGreaterEqual(len(blocks), 2, msg="expected command and output text blocks in Run it")
         shown = [line for line in blocks[1] if line.strip()]
-        proc = _run_cmd([sys.executable, "-m", "blackoutpy", "demo"])
+        proc = claim_check.run_cmd_cached([sys.executable, "-m", "blackoutpy", "demo"])
         self.assertEqual(proc.returncode, 0, msg=proc.stderr.decode("utf-8", "replace"))
         actual_all = proc.stdout.decode("utf-8", "replace").splitlines()
         actual = [line for line in actual_all[:9] if line.strip()]
@@ -143,7 +139,7 @@ class DocsCommandsTests(unittest.TestCase):
         """Run every '$ ... # exit N' line in README.md and JUDGES.md (except nested unittest)."""
         seen_unittest = False
         ran_count = 0
-        cmd_cache = {}
+        cmd_cache = claim_check.SHARED_CMD_CACHE
         for path in (README_PATH, JUDGES_PATH):
             text = path.read_text(encoding="utf-8")
             for context, info, lines in _parse_blocks(text):
@@ -194,7 +190,7 @@ class DocsCommandsTests(unittest.TestCase):
         for path in (README_PATH, JUDGES_PATH):
             with self.subTest(doc=path.name):
                 self.assertIn(target, path.read_text(encoding="utf-8"))
-        chk = _run_cmd([
+        chk = claim_check.run_cmd_cached([
             sys.executable, "-m", "blackoutpy", "check",
             "examples/gallery.py:s1_save", "load",
             "--old", '{"a": 1}', "--new", '{"a": 2}',
@@ -261,7 +257,7 @@ class DocsCommandsTests(unittest.TestCase):
                     continue
                 for line in block_lines:
                     if "demo   # exit 2" in line:
-                        _ran, mismatch = _check_doc_command_line(line, False, {})
+                        _ran, mismatch = _check_doc_command_line(line, False, claim_check.SHARED_CMD_CACHE)
                         break
                 if mismatch is not None:
                     break

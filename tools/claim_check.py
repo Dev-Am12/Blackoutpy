@@ -25,6 +25,7 @@ PATH_CHECK_DOCS = (
 COMMAND_CHECK_DOCS = ("README.md", "JUDGES.md")
 BINARY_SUFFIXES = frozenset((".png", ".mp4", ".gif", ".jpg", ".jpeg", ".ico"))
 SKIP_WALK_DIRS = frozenset((".git", ".venv", "__pycache__", "scratch"))
+SHARED_CMD_CACHE = {}
 
 _S1_PS = "python -m blackoutpy check examples/gallery.py:s1_save load --old '{\\\"a\\\": 1}' --new '{\\\"a\\\": 2}'"
 _S5_PS = "python -m blackoutpy check examples/gallery.py:s5_save load --old '{\\\"a\\\": 1}' --new '{\\\"a\\\": 2}'"
@@ -71,7 +72,36 @@ def run_cmd(argv, cwd=REPO_ROOT):
     return subprocess.run(argv, cwd=str(cwd), capture_output=True, timeout=120, check=False)
 
 
-def check_doc_command_line(line, is_ps, cmd_cache, cwd=REPO_ROOT):
+def cache_key(argv, cwd=REPO_ROOT):
+    """Return a stable cache key for argv and cwd, normalizing --materialize paths."""
+    normalized = list(argv)
+    if "--materialize" in normalized:
+        idx = normalized.index("--materialize")
+        if idx + 1 < len(normalized):
+            normalized[idx + 1] = "<materialize>"
+    return (str(cwd), tuple(normalized))
+
+
+def run_cmd_cached(argv, cmd_cache=None, cwd=REPO_ROOT):
+    """Run argv once per normalized cache key and return its CompletedProcess."""
+    cache = SHARED_CMD_CACHE if cmd_cache is None else cmd_cache
+    key = cache_key(argv, cwd=cwd)
+    if key in cache:
+        return cache[key]
+    if "--materialize" in argv:
+        idx = argv.index("--materialize")
+        with tempfile.TemporaryDirectory() as tmp_mat:
+            run_argv = list(argv)
+            if idx + 1 < len(run_argv):
+                run_argv[idx + 1] = str(Path(tmp_mat) / "out")
+            proc = run_cmd(run_argv, cwd=cwd)
+    else:
+        proc = run_cmd(argv, cwd=cwd)
+    cache[key] = proc
+    return proc
+
+
+def check_doc_command_line(line, is_ps, cmd_cache=None, cwd=REPO_ROOT):
     """Run one '$ ... # exit N' line and return (ran, mismatch_msg_or_None)."""
     match = CMD_RE.match(line)
     if not match:
@@ -80,16 +110,7 @@ def check_doc_command_line(line, is_ps, cmd_cache, cwd=REPO_ROOT):
     argv = to_argv(cmd_text, is_ps)
     if argv[1:4] == ["-m", "unittest", "discover"]:
         return True, (None if expected == 0 else f"expected exit 0 for unittest line, got {expected}")
-    if "--materialize" in argv:
-        idx = argv.index("--materialize")
-        with tempfile.TemporaryDirectory() as tmp_mat:
-            run_argv = list(argv)
-            run_argv[idx + 1] = str(Path(tmp_mat) / "out")
-            proc = run_cmd(run_argv, cwd=cwd)
-    else:
-        key = (str(cwd), tuple(argv))
-        proc = cmd_cache.setdefault(key, None) or run_cmd(argv, cwd=cwd)
-        cmd_cache[key] = proc
+    proc = run_cmd_cached(argv, cmd_cache=cmd_cache, cwd=cwd)
     if proc.returncode != expected:
         return True, (
             f"expected exit {expected}, got {proc.returncode} for {cmd_text!r}\n"
@@ -111,16 +132,17 @@ def missing_repo_paths(markdown_text, repo_root=REPO_ROOT):
     return sorted(missing)
 
 
-def check_documented_commands(docs_root, cmd_cache, cwd=None):
+def check_documented_commands(docs_root, cmd_cache=None, cwd=None):
     """Check (a): every '$ ... # exit N' command in README.md and JUDGES.md."""
     run_dir, checked = REPO_ROOT if cwd is None else Path(cwd), 0
+    cache = SHARED_CMD_CACHE if cmd_cache is None else cmd_cache
     for rel in COMMAND_CHECK_DOCS:
         text = (Path(docs_root) / rel).read_text(encoding="utf-8")
         for context, info, lines in parse_blocks(text):
             if info != "text":
                 continue
             for line in lines:
-                ran, mismatch = check_doc_command_line(line, "powershell" in context, cmd_cache, cwd=run_dir)
+                ran, mismatch = check_doc_command_line(line, "powershell" in context, cache, cwd=run_dir)
                 if mismatch is not None:
                     return False, f"{rel}: {mismatch.splitlines()[0]}"
                 checked += int(ran)
@@ -209,12 +231,10 @@ def check_evidence_numbers(repo_root):
     return (False, "; ".join(errors)) if errors else (True, "verification and conformance numbers match evidence JSON")
 
 
-def check_corpus_verdicts(cmd_cache, cwd=REPO_ROOT):
+def check_corpus_verdicts(cmd_cache=None, cwd=REPO_ROOT):
     """Check (d): 'python -m blackoutpy corpus' exits 0 and reports '9 of 9'."""
     argv = [sys.executable, "-m", "blackoutpy", "corpus"]
-    key = (str(cwd), tuple(argv))
-    proc = cmd_cache.setdefault(key, None) or run_cmd(argv, cwd=cwd)
-    cmd_cache[key] = proc
+    proc = run_cmd_cached(argv, cmd_cache=cmd_cache, cwd=cwd)
     out = proc.stdout.decode("utf-8", "replace")
     if proc.returncode != 0 or not re.search(r"corpus:\s*9 of 9\b", out):
         return False, f"corpus failed (exit {proc.returncode})"
@@ -266,7 +286,8 @@ def check_stray_artifacts(repo_root):
 
 def run_checks(docs_root=REPO_ROOT, *, run_cwd=None, skip_commands=False, cmd_cache=None):
     """Run all six checks and return list of (check_id, ok, message)."""
-    cache, cwd = ({} if cmd_cache is None else cmd_cache), Path(docs_root if run_cwd is None else run_cwd)
+    cache = SHARED_CMD_CACHE if cmd_cache is None else cmd_cache
+    cwd = Path(docs_root if run_cwd is None else run_cwd)
     res_a = (True, "skipped command execution") if skip_commands else check_documented_commands(docs_root, cache, cwd)
     res_d = (True, "skipped corpus execution") if skip_commands else check_corpus_verdicts(cache, cwd)
     return [
@@ -276,12 +297,12 @@ def run_checks(docs_root=REPO_ROOT, *, run_cwd=None, skip_commands=False, cmd_ca
     ]
 
 
-def main(argv=None):
+def main(argv=None, *, cmd_cache=None):
     """CLI entrypoint for tools/claim_check.py."""
     if argv:
         sys.stderr.write("usage: python tools/claim_check.py\n")
         return 2
-    results = run_checks(REPO_ROOT)
+    results = run_checks(REPO_ROOT, cmd_cache=cmd_cache)
     for cid, ok, msg in results:
         sys.stdout.write(f"{'PASS' if ok else 'FAIL'} ({cid}) {msg}\n")
     return 1 if any(not ok for _, ok, _ in results) else 0

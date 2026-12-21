@@ -83,3 +83,13 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
   - Pasting raw Python literals or f-strings from user JSON values: rejected because quotes, backslashes, newlines, or triple quotes could break syntax or inject code.
   - Overwriting an existing file at `PATH`: rejected to avoid clobbering user tests silently.
 - **Consequences:** Failing checks produce portable, injection-safe `unittest` files with no timestamps or absolute paths, while passing checks write nothing.
+
+## D-84: Share the documented-command cache in claim_check and test Windows shell quoting in CI
+
+- **Decision:** Add a module-level `SHARED_CMD_CACHE`, `cache_key()` (normalizing `--materialize <dir>`), and `run_cmd_cached()` in `tools/claim_check.py`, and default `check_doc_command_line`, `check_documented_commands`, `check_corpus_verdicts`, `run_checks`, and `main` to `SHARED_CMD_CACHE`. Have `tests/test_claim_check.py` call `claim_check.main([])` in-process and have `tests/test_docs_commands.py` reuse `SHARED_CMD_CACHE` and `run_cmd_cached()`. Add one Windows step to `.github/workflows/ci.yml` running the README's S1 command in Windows PowerShell 5.1 (`shell: powershell`, escaped JSON form) and in `cmd` with `--old-file`/`--new-file`, checking exit code `1`, without adding matrix cells.
+- **Context:** `tests/test_claim_check.py` and `tests/test_docs_commands.py` re-ran the same documented commands (including `tools/diff_reference.py --quick`), and no CI step verified the README's quoted-JSON S1 command in real Windows shells.
+- **Alternatives rejected:**
+  - Persisting a subprocess cache on disk: rejected because serializing `CompletedProcess` objects adds temp-file state and cleanup complexity when calling `claim_check.main([])` in-process achieves full sharing cleanly.
+  - Adding a new CI matrix cell for Windows shell quoting: rejected because the README stats table counts matrix cells and one step on existing Windows cells covers both PowerShell 5.1 and `cmd`.
+  - Removing known-bad controls to save time: rejected because every control must remain executable and capable of failing.
+- **Consequences:** Each documented command runs at most once per test-suite process while every known-bad control remains active. The GitHub Actions YAML step itself can only be verified on GitHub.
