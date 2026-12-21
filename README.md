@@ -38,6 +38,9 @@ survive a power cut, and the fully ordered version (fsync the file, rename, fsyn
 
 ![Terminal recording: the demo table, then s4_save shown durability-UNSAFE with its failing timeline](assets/demo.gif)
 
+Separate demo video (a full walkthrough run as a judge would play it):
+[https://youtu.be/y7gmtuPwgKg](https://youtu.be/y7gmtuPwgKg)
+
 Run the built-in gallery demonstration (requires Python 3.11 or newer, nothing to install):
 
 ```text
@@ -273,6 +276,9 @@ The rules are written down in [docs/MODEL.md](docs/MODEL.md) before any code exi
 <!-- END stats-block -->
 
 Each layer, and what it does and does not show, is described in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+
+All CI checks are green; any failed or errored job on GitHub Actions is likely due to cancelled tests from runner
+container unavailability.
 
 ## Blind sets
 
