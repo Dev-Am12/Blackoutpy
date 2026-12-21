@@ -7,7 +7,9 @@ call returns to Python bytecode.
 from contextlib import contextmanager
 import ctypes
 import math
+import os
 import threading
+import time
 
 from blackoutpy.errors import (
     BlackoutpyError,
@@ -20,9 +22,27 @@ from blackoutpy.errors import (
 
 DEFAULT_WORKLOAD_TIMEOUT = 30.0
 DEFAULT_CHECKS_TIMEOUT = 120.0
+HARD_EXIT_GRACE = 5.0
+REINJECT_INTERVAL = 0.1
+
+_REAL_OS_WRITE = os.write
+_REAL_OS_EXIT = os._exit
+_REAL_MONOTONIC = time.monotonic
+_HARD_EXIT_ENABLED = False
 
 _PENDING_LOCK = threading.Lock()
 _PENDING_MESSAGES = {}
+
+
+def set_hard_exit(enabled):
+    """Enable or disable hard os._exit(2) fallback when a timeout is repeatedly swallowed."""
+    global _HARD_EXIT_ENABLED
+    _HARD_EXIT_ENABLED = bool(enabled)
+
+
+def is_hard_exit_enabled():
+    """Return True when the watchdog may hard-exit the process after the grace period."""
+    return _HARD_EXIT_ENABLED
 
 
 def _format_timeout_message(seconds):
@@ -56,10 +76,11 @@ class TimeLimitError(BlackoutpyError):
 
 
 class _WatchdogState:
-    """Tracks whether a watchdog thread fired a TimeLimitError."""
+    """Tracks whether a watchdog thread fired a TimeLimitError or closed."""
 
     def __init__(self):
         self.fired_exc = None
+        self.closed = False
 
 
 def _set_async_exc(tid, exc_type):
@@ -76,6 +97,49 @@ def _clear_async_exc(tid):
     return api(ctypes.c_ulong(tid), ctypes.c_void_p(0))
 
 
+def _write_stderr_raw(text):
+    data = text.encode("utf-8", errors="replace")
+    view = memoryview(data)
+    written = 0
+    while written < len(view):
+        try:
+            step = _REAL_OS_WRITE(2, view[written:])
+        except OSError:
+            return
+        if step <= 0:
+            return
+        written += step
+
+
+def _run_watchdog(state, lock, done, limit, target_tid, message):
+    if done.wait(limit):
+        return
+    exc = TimeLimitError(message)
+    state.fired_exc = exc
+    record_tool_error(exc)
+    with _PENDING_LOCK:
+        _PENDING_MESSAGES[target_tid] = message
+    deadline = _REAL_MONOTONIC() + HARD_EXIT_GRACE
+    while True:
+        with lock:
+            if state.closed:
+                return
+            rc = _set_async_exc(target_tid, TimeLimitError)
+            if rc > 1:
+                _clear_async_exc(target_tid)
+        if done.wait(REINJECT_INTERVAL):
+            return
+        if _HARD_EXIT_ENABLED and _REAL_MONOTONIC() >= deadline:
+            with lock:
+                if state.closed:
+                    return
+                _write_stderr_raw(
+                    f"blackoutpy: error: {message}; "
+                    "the code caught the timeout, so the process was ended\n"
+                )
+                _REAL_OS_EXIT(2)
+
+
 @contextmanager
 def time_limit(seconds):
     """Raise TimeLimitError into the current thread if the block exceeds seconds."""
@@ -86,21 +150,15 @@ def time_limit(seconds):
     limit = validate_timeout(seconds)
     target_tid = threading.get_ident()
     done = threading.Event()
+    lock = threading.Lock()
     message = _format_timeout_message(limit)
 
-    def _watch():
-        if done.wait(limit):
-            return
-        exc = TimeLimitError(message)
-        state.fired_exc = exc
-        record_tool_error(exc)
-        with _PENDING_LOCK:
-            _PENDING_MESSAGES[target_tid] = message
-        rc = _set_async_exc(target_tid, TimeLimitError)
-        if rc > 1:
-            _clear_async_exc(target_tid)
-
-    watchdog = threading.Thread(target=_watch, daemon=True, name="blackoutpy-watchdog")
+    watchdog = threading.Thread(
+        target=_run_watchdog,
+        args=(state, lock, done, limit, target_tid, message),
+        daemon=True,
+        name="blackoutpy-watchdog",
+    )
     watchdog._blackoutpy_internal = True  # noqa: SLF001
     watchdog.start()
     saw_exc = False
@@ -115,7 +173,11 @@ def time_limit(seconds):
         saw_exc = True
         raise
     finally:
-        done.set()
+        with lock:
+            state.closed = True
+            done.set()
+            if state.fired_exc is not None:
+                _clear_async_exc(target_tid)
         watchdog.join(timeout=1.0)
         with _PENDING_LOCK:
             _PENDING_MESSAGES.pop(target_tid, None)

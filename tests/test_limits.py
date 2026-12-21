@@ -200,6 +200,100 @@ class WallClockLimitsTests(unittest.TestCase):
             self.assertIn("blackoutpy: error:", bad.stderr)
             self.assertIn("--timeout", bad.stderr)
 
+    def test_E_bare_except_loop_ends_via_cli_hard_exit(self):
+        """A: CLI check with --timeout 1 ends a bare-except infinite loop within 20s (exit 2)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            mod = Path(tmp) / "bare_loop.py"
+            mod.write_text(
+                "def save(path, value):\n"
+                "    while True:\n"
+                "        try:\n"
+                "            while True:\n"
+                "                pass\n"
+                "        except:\n"
+                "            pass\n"
+                "def load(path):\n"
+                "    return None\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            proc = subprocess.run(
+                [
+                    sys.executable, "-m", "blackoutpy", "check",
+                    f"{mod}:save", "load", "--old", "1", "--new", "2", "--timeout", "1",
+                ],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                timeout=20.0,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 2, msg=proc.stderr + proc.stdout)
+            self.assertIn("blackoutpy: error:", proc.stderr)
+            self.assertIn("the code caught the timeout, so the process was ended", proc.stderr)
+
+    def test_F_finite_swallow_once_still_raises_swallowed_timeout(self):
+        """B: swallowing TimeLimitError once then returning raises swallowed TimeLimitError."""
+        code = (
+            "from blackoutpy.limits import TimeLimitError\n"
+            "from blackoutpy.session import run_recorded\n"
+            "def work(_root):\n"
+            "    try:\n"
+            "        while True:\n"
+            "            pass\n"
+            "    except BaseException:\n"
+            "        pass\n"
+            "try:\n"
+            "    run_recorded(work, timeout=0.05)\n"
+            "except TimeLimitError as exc:\n"
+            "    msg = str(exc)\n"
+            "    assert 'caught this error and carried on' in msg, msg\n"
+            "    assert exc.exit_code == 2\n"
+            "    print('OK_SWALLOWED_ONCE')\n"
+        )
+        proc = _run_guarded_python(code, outer_timeout=5.0)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+        self.assertIn("OK_SWALLOWED_ONCE", proc.stdout)
+
+    def test_G_200_quick_blocks_no_late_async_exception(self):
+        """C: 200 quick time_limit blocks (some expiring) leak no late TimeLimitError."""
+        from blackoutpy.limits import TimeLimitError, time_limit
+
+        for i in range(200):
+            if i % 10 == 0:
+                try:
+                    with time_limit(0.01):
+                        while True:
+                            pass
+                except TimeLimitError:
+                    pass
+            else:
+                with time_limit(0.5):
+                    total = sum(range(200))
+                    self.assertEqual(total, 19900)
+        # Busy work immediately after all blocks must never catch a stray TimeLimitError.
+        self.assertEqual(sum(range(5000)), 12497500)
+
+    def test_H_library_mode_does_not_call_hard_exit(self):
+        """D: with hard exit off (library default), captured os._exit is never called."""
+        from unittest import mock
+        from blackoutpy import limits
+
+        self.assertFalse(limits.is_hard_exit_enabled())
+        with (
+            mock.patch.object(limits, "HARD_EXIT_GRACE", 0.05),
+            mock.patch.object(limits, "_REAL_OS_EXIT", side_effect=AssertionError("os._exit called")),
+        ):
+            caught = 0
+            with self.assertRaises(limits.TimeLimitError):
+                with limits.time_limit(0.03):
+                    while caught < 3:
+                        try:
+                            pass
+                        except BaseException:
+                            caught += 1
+                    raise limits.TimeLimitError("done")
+
 
 if __name__ == "__main__":
     unittest.main()
