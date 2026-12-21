@@ -1,4 +1,4 @@
-"""V8 two-property checks: all-persisted == volatile, none-persisted == durable base."""
+"""Two-property checks: all-persisted == volatile, none-persisted == durable base."""
 
 import os
 import random
@@ -119,10 +119,10 @@ def _durable_base_image(log, forced_ids, observes):
 
 
 class TwoPropertiesTests(unittest.TestCase):
-    """V8: verify all-persisted == volatile and none-persisted == durable base."""
+    """Verify all-persisted == volatile and none-persisted == durable base."""
 
     def test_v8_all_and_none_persisted_on_seeded_logs(self):
-        """Verify both V8 identities across 300 logs (1,000 when BLACKOUTPY_FULL=1)."""
+        """Verify both identities across 300 logs (1,000 when BLACKOUTPY_FULL=1)."""
         count = 1000 if os.environ.get("BLACKOUTPY_FULL") == "1" else 300
         rng = random.Random(20261221)
         for idx in range(count):

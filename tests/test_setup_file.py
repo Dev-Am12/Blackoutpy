@@ -1,4 +1,4 @@
-"""Tests for --setup-file NAME=PATH and setup_files API (step 7.2)."""
+"""Tests for --setup-file NAME=PATH and setup_files API."""
 
 import contextlib
 import io

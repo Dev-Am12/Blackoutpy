@@ -292,15 +292,6 @@ Referee agreed on 28 of 28 (torn off) and 27 of 28 (torn on, 1 not refereed due 
 | **total** | 28 | 28 | 0 | 28 | 27 | 9 of 16 |
 <!-- END blind-sets-table -->
 
-## Blind sets
-
-Independent savers written by AI sessions that never saw this repository (`set1`, `set2_chatgpt`, `set2_gemini`; details
-and limits in [blindsets/README.md](blindsets/README.md)), checked and refereed against `tools/ref_enumerator.py` on
-a real temporary directory:
-
-<!-- BEGIN blind-sets-table -->
-<!-- END blind-sets-table -->
-
 ## Verification
 
 | claim | command | evidence file |
@@ -456,7 +447,7 @@ What we did not verify: the internals of simloom, outagefs and the commercial to
 
 ## Use of AI
 
-Claude Sonnet 5.5 (Anthropic) planned the project and reviewed each step. The code was written by two coding
+Claude Sonnet 5.5 (Anthropic) was used as the planner and partner reviewer. The code was written by two coding
 agents, Gemini Helium and GPT 6 Luna; Claude also wrote some late fixes, tests and documentation edits. The author
 chose the project and the lane, made every product decision, ran every verification command, and checked each
 step's code against the specification. The specification was written before the code. An independent second

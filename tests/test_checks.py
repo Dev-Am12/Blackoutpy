@@ -16,7 +16,7 @@ from blackoutpy import (
 
 
 class BuiltinChecksTests(unittest.TestCase):
-    """Verify D32 semantics for all built-in checkers and explore(check=dict)."""
+    """Verify return/exception semantics for all built-in checkers and explore(check=dict)."""
 
     def test_exports_present_on_package_root(self):
         """All built-in checkers are exported from blackoutpy."""

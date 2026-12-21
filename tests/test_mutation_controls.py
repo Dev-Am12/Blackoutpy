@@ -1,4 +1,4 @@
-"""V7 mutation controls proving golden verdicts catch each core persistence bug."""
+"""Mutation controls proving golden verdicts catch each core persistence bug."""
 
 import json
 from pathlib import Path

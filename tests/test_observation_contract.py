@@ -1,4 +1,4 @@
-"""Tests for observation contract, read trap, taint, auto-expansion, and pruning (step 3.8)."""
+"""Tests for observation contract, read trap, taint, auto-expansion, and pruning."""
 
 import json
 import ntpath

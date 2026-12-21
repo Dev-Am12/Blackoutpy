@@ -1,4 +1,4 @@
-"""Subprocess tests ensuring lazily imported unmodelled modules are refused (step 6.0)."""
+"""Subprocess tests ensuring lazily imported unmodelled modules are refused."""
 
 import os
 from pathlib import Path

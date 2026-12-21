@@ -86,9 +86,9 @@ A check that cannot fail is not evidence, so each check has a known-bad twin and
   callable is refused by default.
 - **Coverage guards**: the quick conformance and enumerator comparisons fail if a generator stops producing a kind of
   step or call, so "no differences" cannot come from testing nothing.
-- **Shape tests**: no function in `saver.py`, `barriers.py`, `materialize.py`, `patch.py`, `cli.py`, `report.py` or
-  `tempdir.py` exceeds 60 lines; only the standard library is imported anywhere in `blackoutpy/`, `tools/` and
-  `tests/`.
+- **Shape tests**: no function in `saver.py`, `barriers.py`, `materialize.py`, `patch.py`, `patch_stubs.py`, `cli.py`,
+  `cli_args.py`, `report.py` or `tempdir.py` exceeds 60 lines; only the standard library is imported anywhere in
+  `blackoutpy/`, `tools/` and `tests/`.
 
 ## 6. Documentation checked by a tool
 

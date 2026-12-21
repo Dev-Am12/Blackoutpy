@@ -1,4 +1,4 @@
-"""Red-first tests for Step 8.1 correctness fixes (items 1 to 5)."""
+"""Tests for replay, shrink, CLI output order, and descriptor os.path fixes."""
 
 import contextlib
 import errno
@@ -36,7 +36,7 @@ def _extract_block(text, prop_name):
 
 
 class Phase8CorrectnessTests(unittest.TestCase):
-    """One test per Step 8.1 correctness fix."""
+    """Verify each correctness fix."""
 
     def test_1_unwritable_out_with_json_prints_single_json_error(self):
         """When --out is unwritable under --json, stdout is one JSON error object."""

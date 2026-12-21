@@ -1,4 +1,4 @@
-"""POSIX real-SIGKILL cross-check against simulated volatile states (V6)."""
+"""POSIX real-SIGKILL cross-check against simulated volatile states."""
 
 import argparse
 import builtins

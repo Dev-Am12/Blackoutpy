@@ -1,4 +1,4 @@
-"""Tests for machine-readable --json output on check and replay (step 7.1)."""
+"""Tests for machine-readable --json output on check and replay."""
 
 import json
 import os

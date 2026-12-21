@@ -36,9 +36,10 @@ is either enforced by a test or is a stated boundary of the model. The short ver
 ## Not modelled
 
 Threads and signals; `mmap`; subprocesses; `sqlite3`; hard links and symlinks; permissions, ownership and timestamps
-(see the next section); directory renames (refused with `VfsUnsupportedError` naming the operation); disk-full errors;
-crashes during recovery; sector sizes other than 512; reordering below the units of MODEL.md section 5. Calls made
-through `ctypes` or another C extension are not intercepted, so they reach the real system unseen.
+(see the next section); directory inode numbers (every directory reports `st_ino = 0`, so `os.path.samefile` on two
+directories is not modelled); directory renames (refused with `VfsUnsupportedError` naming the operation); disk-full
+errors; crashes during recovery; sector sizes other than 512; reordering below the units of MODEL.md section 5. Calls
+made through `ctypes` or another C extension are not intercepted, so they reach the real system unseen.
 
 The old state is built by running `save(old)` on an empty disk. If that raises `FileNotFoundError`, it is retried once
 from an empty `data/state.json`, calling `save(old)` twice, and the report prints a `setup:` line. For a saver that
@@ -93,14 +94,17 @@ another way, such as through `_sqlite3`.
 - A watchdog stops each workload run after 30 seconds and each property's checks after 120 seconds (`--timeout SECONDS`
   adjusts it; checks get four times that) with `TimeLimitError` (exit 2). Code blocked inside one C call cannot be
   interrupted until it returns to Python bytecode.
-- Code that catches the timeout and keeps running (a loop with a bare `except:`) is ended by the command line tool five
-  seconds later with exit 2. `check_saver()` used as a library never ends your process, so it cannot stop such a loop.
+- Code that catches the timeout and keeps running (a loop with bare `except:` or `except BaseException:`) is ended by
+  the command line tool five seconds later with exit 2. In the Python API, `check_saver()` never ends your process, so
+  a loop that swallows `BaseException` is not stopped.
 - While a session is active the clocks (`time`, `monotonic`, `perf_counter`, `process_time`, `thread_time` and their
   `_ns` forms), `random`, `secrets`, `os.urandom`, `os.getpid` and `tempfile` names are seeded from the session seed.
   `time.sleep` really sleeps and advances the shimmed clocks.
-- Not seeded: `datetime.datetime.now` (implemented in C) and `from time import time` aliases. Use `time.time()`.
-- When a torn failure would need more than 65,536 combinations to search, its replay token records the tear points and
-  replays directly. A token without them that needs that many is refused with exit 2.
+- Not seeded or intercepted: `datetime.datetime.now` (implemented in C) and `from time import ...` aliases (including
+  `time.sleep`). Call `time.time()`, `time.sleep()`, and other clock functions through the `time` module.
+- Torn replay tokens record the tear points whenever any choice in the world is torn, or when the combination search
+  would exceed 65,536. A legacy token without them that needs that many is refused with exit 2.
+- A replay of a world that fails both properties reports `ATOMICITY` (checked first).
 
 ## Observation contract and pruning
 

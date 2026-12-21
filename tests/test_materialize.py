@@ -1,4 +1,4 @@
-"""Tests for materializing failing worlds to a real directory (step 4.3)."""
+"""Tests for materializing failing worlds to a real directory."""
 
 import contextlib
 import io

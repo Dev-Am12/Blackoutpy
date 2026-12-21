@@ -1,4 +1,4 @@
-"""Tests for shutil honest ENOSYS/ENOTSUP fallbacks and module refusals (step 3.2c)."""
+"""Tests for shutil honest ENOSYS/ENOTSUP fallbacks and module refusals."""
 
 import ast
 import asyncio
@@ -122,7 +122,7 @@ def _save_with_move(path, value):
 
 
 class ShutilAndModulesTests(unittest.TestCase):
-    """Acceptance A to D for step 3.2c."""
+    """Shutil fallback and module refusal acceptance checks A to D."""
 
     def test_A_shutil_copy_variants_and_move_match_twins(self):
         """shutil.copy, copyfile, copy2 match manual twin; same-dir move matches S5."""
@@ -307,7 +307,7 @@ class ShutilAndModulesTests(unittest.TestCase):
         for name, orig in originals.items():
             self.assertIs(_current()[name], orig, msg=name)
 
-        # F-16: swallowed module refusal still raises UnsupportedCallError (exit_code 2).
+        # Swallowed module refusal still raises UnsupportedCallError (exit_code 2).
         def _swallow(root):
             try:
                 subprocess.Popen(["echo", "hi"])

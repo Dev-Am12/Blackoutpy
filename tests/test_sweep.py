@@ -1,4 +1,4 @@
-"""Tests for scoped one-level alias sweeping and restoration (step 3.2b)."""
+"""Tests for scoped one-level alias sweeping and restoration."""
 
 import importlib
 import json

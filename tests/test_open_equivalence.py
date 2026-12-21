@@ -1,4 +1,4 @@
-"""V2 equivalence tests comparing VirtualRaw/open_virtual against CPython io.FileIO/io.open."""
+"""Equivalence tests comparing VirtualRaw/open_virtual against CPython io.FileIO/io.open."""
 
 import io
 import os
@@ -254,7 +254,7 @@ def _run_c2_program(rng, *, open_virt_fn=open_virtual):
 
 
 class OpenEquivalenceTests(unittest.TestCase):
-    """V2 equivalence checks across raw chunks, open behaviour, flags, and controls."""
+    """Equivalence checks across raw chunks, open behaviour, flags, and controls."""
 
     def test_C1_raw_chunk_trace_matches_fileio(self):
         """Ensure 120 seeded C-stack programs yield identical raw traces and file bytes."""

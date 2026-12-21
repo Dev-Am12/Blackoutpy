@@ -59,7 +59,7 @@ def _subprocess_oplog(code, seed):
 
 
 class DeterminismShimsTests(unittest.TestCase):
-    """Acceptance A to I for step 3.6a."""
+    """Determinism shim acceptance checks A to I."""
 
     def test_A_B_uuid4_time_ns_random_getpid_temp_names_are_safe(self):
         """S5 savers naming temp files with uuid4, time_ns, random, or getpid are SAFE/SAFE."""

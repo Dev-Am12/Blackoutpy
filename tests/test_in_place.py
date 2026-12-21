@@ -1,4 +1,4 @@
-"""Tests for automatic empty-file retry on in-place savers (step 6.1, F-42)."""
+"""Tests for automatic empty-file retry on in-place savers."""
 
 import json
 import os

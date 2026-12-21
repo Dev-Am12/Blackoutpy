@@ -1,4 +1,4 @@
-"""Red-first tests for Step 7.8 small guards (items 1 to 7)."""
+"""Tests for small input, output, timeout, and tripwire guards."""
 
 import contextlib
 import io
@@ -23,7 +23,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class SmallGuardsTests(unittest.TestCase):
-    """One test per Step 7.8 guard."""
+    """Verify each small guard."""
 
     def test_1_barriers_format_site_sanitizes_names(self):
         """_format_site escapes newlines and ANSI escape codes in file and function names."""
