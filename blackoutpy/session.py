@@ -101,6 +101,27 @@ def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED, funcs=()
         determinism.restore(det)
 
 
+def _caused_by(exc, target):
+    """Return True if target appears in exc or its __cause__/__context__ chain."""
+    if target is None:
+        return False
+    seen = set()
+    stack = [exc]
+    while stack:
+        cur = stack.pop()
+        if cur is target:
+            return True
+        ident = id(cur)
+        if ident in seen:
+            continue
+        seen.add(ident)
+        if cur.__cause__ is not None:
+            stack.append(cur.__cause__)
+        if cur.__context__ is not None:
+            stack.append(cur.__context__)
+    return False
+
+
 def _execute_once(
     workload,
     dirs,
@@ -137,7 +158,7 @@ def _execute_once(
                 workload(root)
         except BaseException as exc:
             raise_if_swallowed(get_recorded_errors(), exc)
-            if fault.injected_error is not None and exc is fault.injected_error:
+            if _caused_by(exc, fault.injected_error):
                 escaped = True
             elif isinstance(exc, BlackoutpyError):
                 raise
