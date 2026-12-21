@@ -180,6 +180,50 @@ class MaterializeTests(unittest.TestCase):
             self.assertFalse((bad_dir / "atomicity" / "data" / "note file.txt").exists())
             self.assertIs(mat_mod._write_world_tree, orig_write)
 
+    def test_F_fsync_fail_each_materializes_failing_worlds_and_safe_note(self):
+        """--fsync-fail each with materialize writes failing world trees and TIMELINE.txt."""
+        def _save_s4(path, value):
+            tmp = os.path.join(os.path.dirname(path), "state.json.tmp")
+            with open(tmp, "wb") as fh:
+                fh.write(json.dumps(value).encode("utf-8"))
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "each_out"
+            rep = check_saver(_save_s4, _load_json, {"k": 1}, {"k": 2}, fsync_fail="each", materialize=str(out_dir))
+            self.assertEqual(rep.exit_code, 1)
+            self.assertTrue((out_dir / "durability").is_dir())
+            self.assertTrue((out_dir / "durability" / "TIMELINE.txt").is_file())
+            self.assertEqual(
+                (out_dir / "durability" / "TIMELINE.txt").read_text(encoding="utf-8"),
+                _extract_block(rep.text, "DURABILITY"),
+            )
+
+            # Safe saver under --fsync-fail each that handles EIO by not calling os.replace
+            # (or exiting early via escaping EIO) does not create DIR and prints the note.
+            def _save_s5_escape(path, value):
+                tmp = os.path.join(os.path.dirname(path), "state.json.tmp")
+                with open(tmp, "wb") as fh:
+                    fh.write(json.dumps(value).encode("utf-8"))
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp, path)
+                dfd = os.open(os.path.dirname(path), os.O_RDONLY)
+                try:
+                    os.fsync(dfd)
+                finally:
+                    os.close(dfd)
+
+            safe_dir = Path(tmp) / "each_safe_out"
+            rep_safe = check_saver(
+                _save_s5_escape, _load_json, {"k": 1}, {"k": 2}, fsync_fail="each", materialize=str(safe_dir)
+            )
+            self.assertEqual(rep_safe.exit_code, 0)
+            self.assertFalse(safe_dir.exists())
+            self.assertIn("materialize: nothing to write, no failing world", rep_safe.text)
+
 
 if __name__ == "__main__":
     unittest.main()

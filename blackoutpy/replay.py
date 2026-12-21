@@ -23,13 +23,42 @@ from blackoutpy.saver import (
 )
 from blackoutpy.session import ack, run_recorded
 from blackoutpy.shrink import is_legal_world
-from blackoutpy.worlds import World, acked_tokens, build_units, observe
+from blackoutpy.worlds import (
+    MAX_REPLAY_CANDIDATES,
+    World,
+    acked_tokens,
+    build_units,
+    observe,
+    unit_replay_choices,
+)
 
 
-MAX_REPLAY_CANDIDATES = 65536
 _REQUIRED_KEYS = frozenset(("v", "k", "log", "model", "seed", "torn", "world"))
-_OPTIONAL_KEYS = frozenset(("ff",))
+_OPTIONAL_KEYS = frozenset(("ff", "tears"))
 _HEX_CHARS = frozenset("0123456789abcdef")
+
+
+def _validate_tears(data):
+    if "tears" not in data:
+        return
+    if not data["torn"]:
+        raise UsageError("replay token is damaged: key 'tears' is allowed only when torn is true")
+    tears = data["tears"]
+    if not isinstance(tears, list):
+        raise UsageError("replay token is damaged: key 'tears' must be a list of [op_id, tear_point] pairs")
+    world_set = set(data["world"])
+    seen = set()
+    for pair in tears:
+        if not isinstance(pair, list) or len(pair) != 2 or not all(_is_plain_int(x) for x in pair):
+            raise UsageError("replay token is damaged: key 'tears' entries must be two-int pairs")
+        op_id, point = pair
+        if op_id < 0 or point < 1:
+            raise UsageError("replay token is damaged: key 'tears' entries must have op_id >= 0 and point >= 1")
+        if op_id in seen:
+            raise UsageError(f"replay token is damaged: key 'tears' has duplicate op id {op_id}")
+        if op_id not in world_set:
+            raise UsageError(f"replay token is damaged: key 'tears' op id {op_id} is not in 'world'")
+        seen.add(op_id)
 
 
 def _is_plain_int(val):
@@ -83,10 +112,36 @@ def decode_replay_token(token):
     world_ids = data["world"]
     if not isinstance(world_ids, list) or not all(_is_plain_int(x) and x >= 0 for x in world_ids):
         raise UsageError("replay token is damaged: key 'world' must be a list of non-negative ints")
+    _validate_tears(data)
     return data
 
 
-def _candidate_worlds(log, k, model, torn, world_ids):
+def _single_world_with_tears(log, k, model, torn, units, target_ids, tears):
+    tear_map = {op_id: point for op_id, point in tears}
+    selected = []
+    for unit in units:
+        op_ids = {op.op_id for op in unit.ops}
+        present = op_ids & target_ids
+        if not present:
+            if unit.forced:
+                return []
+            continue
+        if present != op_ids:
+            return []
+        for op in unit.ops:
+            point = tear_map.get(op.op_id)
+            if point is not None:
+                if unit.forced or len(unit.ops) != 1 or point not in unit.tear_points:
+                    raise UsageError(
+                        f"replay token is damaged: key 'tears' has invalid tear point {point} for op {op.op_id}"
+                    )
+            selected.append((op, point))
+    selected.sort(key=lambda pair: pair[0].op_id)
+    cand = World(crash_point=k, choices=tuple(selected))
+    return [cand] if is_legal_world(log, k, cand, model, torn=torn) else []
+
+
+def _candidate_worlds(log, k, model, torn, world_ids, tears=None):
     """Build all legal Worlds at crash point k whose persisted op_ids match world_ids."""
     if k > len(log.calls):
         raise UsageError(f"replay token is damaged: crash point k={k} exceeds log length {len(log.calls)}")
@@ -96,22 +151,15 @@ def _candidate_worlds(log, k, model, torn, world_ids):
     unknown = sorted(target_ids - valid_ids)
     if unknown:
         raise UsageError(f"replay token is damaged: world op id {unknown[0]} out of range at k={k}")
+    if tears is not None:
+        return _single_world_with_tears(log, k, model, torn, units, target_ids, tears)
 
     options = []
     for unit in units:
-        op_ids = {op.op_id for op in unit.ops}
-        present = op_ids & target_ids
-        if not present:
-            if unit.forced:
-                return []
-            options.append(((),))
-            continue
-        if present != op_ids:
+        opts = unit_replay_choices(unit, target_ids, torn)
+        if opts is None:
             return []
-        choices = [tuple((op, None) for op in unit.ops)]
-        if torn and not unit.forced and len(unit.ops) == 1 and unit.tear_points:
-            choices.extend(((unit.ops[0], j),) for j in unit.tear_points)
-        options.append(tuple(choices))
+        options.append(opts)
 
     combo_count = math.prod(len(opt) for opt in options)
     if combo_count > MAX_REPLAY_CANDIDATES:
@@ -151,7 +199,7 @@ def replay_recorded(token, recorded, properties, *, funcs=(), timeout=DEFAULT_WO
     seed = data["seed"]
     checks_timeout = None if timeout is None else validate_timeout(timeout) * 4.0
     with time_limit(checks_timeout):
-        candidates = _candidate_worlds(log, k, model, torn, data["world"])
+        candidates = _candidate_worlds(log, k, model, torn, data["world"], tears=data.get("tears"))
     if not candidates:
         raise UsageError(
             "replay token is damaged: encoded world is not a legal state for this model"

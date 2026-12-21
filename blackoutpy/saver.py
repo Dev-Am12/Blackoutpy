@@ -306,11 +306,19 @@ def _run_each_fsync_report(clean_run, clean_observes, run_main, base_dirs, base_
     exit_code = 1 if any(r.failing_verdict is not None for r in combined_verdicts.values()) else 0
     combined_res = _replace(clean_res, verdicts=combined_verdicts, exit_code=exit_code)
     fsync_info = {"mode": "each", "total": total_calls, "rows": rows, "prop_results": prop_results}
-    return build_saver_report(
+    return _finalize_report(cfg, combined_res, fsync_info=fsync_info)
+
+
+def _finalize_report(cfg, result, *, fsync_info=None, barrier_info=None):
+    report = build_saver_report(
         cfg["save_name"], cfg["params_text"], cfg["resolved_order"], cfg["order_source"],
-        cfg["loader_name"], cfg["old"], combined_res, fsync_info=fsync_info,
+        cfg["loader_name"], cfg["old"], result, fsync_info=fsync_info, barrier_info=barrier_info,
+        materialize_requested=cfg["materialize"] is not None,
         setup_retry=cfg["setup_retry"],
     )
+    if cfg["materialize"] is not None and report.failing_worlds:
+        materialize_report(cfg["materialize"], report)
+    return report
 
 
 def _explore_and_report(main_run, initial_observes, properties, save, load, cfg, fsync_info):
@@ -325,15 +333,7 @@ def _explore_and_report(main_run, initial_observes, properties, save, load, cfg,
             max_states=cfg["max_states"], funcs=(save, load), timeout=cfg["checks_timeout"],
             observes=initial_observes, baseline_result=result,
         )
-    report = build_saver_report(
-        cfg["save_name"], cfg["params_text"], cfg["resolved_order"], cfg["order_source"],
-        cfg["loader_name"], cfg["old"], result, fsync_info=fsync_info, barrier_info=barrier_info,
-        materialize_requested=cfg["materialize"] is not None,
-        setup_retry=cfg["setup_retry"],
-    )
-    if cfg["materialize"] is not None and report.failing_worlds:
-        materialize_report(cfg["materialize"], report)
-    return report
+    return _finalize_report(cfg, result, fsync_info=fsync_info, barrier_info=barrier_info)
 
 
 def _run_clean_save(save, load, new, base_dirs, base_files, cfg):

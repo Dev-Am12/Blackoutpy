@@ -259,6 +259,116 @@ class ReplayTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 replay(tok, save_40, load_40, {"a": 1}, {"a": 2})
 
+    def test_H_large_torn_world_emits_tears_and_replays(self):
+        """40x1024-byte pwrite saver with --torn emits 'tears' key and replays identically."""
+        from blackoutpy.model import load_oplog
+        from blackoutpy.report import make_replay_token
+        from blackoutpy.session import ack, run_recorded
+        from blackoutpy.worlds import World, build_units, replay_combo_count
+
+        def save_40_pwrite(path, value):
+            payload = (b"2" if value == 2 else b"1") * 1024
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT)
+            try:
+                for i in range(40):
+                    os.pwrite(fd, payload, i * 1024)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+        def load_40_pwrite(path):
+            with open(path, "rb") as fh:
+                data = fh.read()
+            if len(data) != 40 * 1024:
+                return 1
+            chunks = [data[i * 1024 : (i + 1) * 1024] for i in range(40)]
+            if all(c == b"1" * 1024 for c in chunks):
+                return 1
+            if all(c == b"2" * 1024 for c in chunks):
+                return 2
+            if sum(c == b"2" * 1024 for c in chunks) >= 30:
+                raise ValueError("corrupt partial write")
+            return 1
+
+        if not hasattr(os, "pwrite"):
+            # Windows has no os.pwrite; emulate via seek+write for the exact same oplog shape.
+            def save_40_pwrite(path, value):
+                payload = (b"2" if value == 2 else b"1") * 1024
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT)
+                try:
+                    for i in range(40):
+                        os.lseek(fd, i * 1024, os.SEEK_SET)
+                        os.write(fd, payload)
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+
+        base_data = b"1" * (40 * 1024)
+        run = run_recorded(
+            lambda r: (save_40_pwrite(os.path.join(r, "data", "state.json"), 2), ack("new")),
+            dirs=("data",),
+            files={"data/state.json": base_data},
+        )
+        log = load_oplog(run.oplog)
+        # Crash right before fsync (calls: 40 writes, fsync, ack) so all writes are unforced.
+        k = len(log.calls) - 2
+        units = build_units(log, k)
+        w_units = [u for u in units if len(u.ops) == 1 and u.ops[0].kind == "W"]
+        # 31 writes persisted (first one torn at segment 1) -> 2**31 > 65536 combos.
+        choices = []
+        for idx, u in enumerate(w_units[:31]):
+            choices.append((u.ops[0], 1 if idx == 0 else None))
+        world = World(crash_point=k, choices=tuple(choices))
+        tok = make_replay_token(run.oplog, k, "relaxed", True, world, 0)
+        decoded = decode_replay_token(tok)
+        self.assertIn("tears", decoded)
+        self.assertEqual(decoded["tears"], [[w_units[0].ops[0].op_id, 1]])
+        self.assertGreater(replay_combo_count(log, k, set(decoded["world"]), True), 65536)
+
+        replayed = replay(tok, save_40_pwrite, load_40_pwrite, 1, 2)
+        self.assertEqual(replayed.exit_code, 1)
+        self.assertIn(f"replay:     reproduced token {tok[:20]}...", replayed.text)
+
+    def test_I_invalid_tears_shapes_rejected_and_s6_twin_unchanged(self):
+        """Invalid 'tears' shapes exit 2 cleanly naming 'tears'; S6 torn token has no 'tears'."""
+        rep = check_saver(gallery.s1_save, gallery.load, {"k": 1}, {"k": 2}, torn=True)
+        good_tok = _extract_tokens(rep.text)[0]
+        base = decode_replay_token(good_tok)
+        self.assertNotIn("tears", base)
+
+        s6 = gallery.LOG_GALLERY["S6"]
+        exp_s6 = explore(s6["save"], s6["checks"], setup=s6["setup"], model="both", torn=True)
+        from blackoutpy.report import build_saver_report
+
+        rep_s6 = build_saver_report("s6_save", "root", "path,value", "default", "read_log6", b"", exp_s6)
+        tok_s6 = _extract_tokens(rep_s6.text)[0]
+        self.assertNotIn("tears", decode_replay_token(tok_s6))
+
+        w_id = base["world"][0] if base["world"] else 0
+        bad_cases = [
+            ("tears_when_torn_false", {**base, "torn": False, "tears": []}, "allowed only when torn is true"),
+            ("tears_not_list", {**base, "tears": {}}, "must be a list"),
+            ("tears_bad_entry_len", {**base, "tears": [[w_id]]}, "two-int pairs"),
+            ("tears_bad_entry_type", {**base, "tears": [[w_id, "1"]]}, "two-int pairs"),
+            ("tears_duplicate_op", {**base, "tears": [[w_id, 1], [w_id, 1]]}, "duplicate op id"),
+            ("tears_op_not_in_world", {**base, "tears": [[999, 1]]}, "not in 'world'"),
+            ("tears_invalid_point", {**base, "world": [w_id], "tears": [[w_id, 99]]}, "invalid tear point"),
+        ]
+        for label, payload, detail_sub in bad_cases:
+            with self.subTest(case=label):
+                tok = _encode_raw_token(payload)
+                err_buf = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err_buf):
+                    rc = cli.main([
+                        "replay", tok, "examples/gallery.py:s1_save", "load",
+                        "--old", '{"k": 1}', "--new", '{"k": 2}',
+                    ])
+                self.assertEqual(rc, 2, msg=err_buf.getvalue())
+                self.assertIn("replay token is damaged:", err_buf.getvalue())
+                self.assertIn("tears", err_buf.getvalue())
+                self.assertIn(detail_sub, err_buf.getvalue())
+                self.assertNotIn("Traceback", err_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

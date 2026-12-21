@@ -7,7 +7,8 @@ import json
 import os
 import platform
 
-from blackoutpy.model import SECTOR_SIZE
+from blackoutpy.model import SECTOR_SIZE, load_oplog
+from blackoutpy.worlds import MAX_REPLAY_CANDIDATES, replay_combo_count
 from blackoutpy.rawio import VIRTUAL_BUFFER_SIZE
 
 
@@ -180,19 +181,24 @@ def oplog_fingerprint(oplog_dict):
     return hashlib.sha256(canonical_log).hexdigest()[:16]
 
 
-def make_replay_token(oplog_dict, k, model_name, torn, world, seed, *, fsync_fail=None):
+def make_replay_token(oplog_dict, k, model_name, torn, world, seed, *, fsync_fail=None, log=None):
     """Build a canonical bp1.<base64url> replay token for a failing world."""
+    world_ids = sorted(op.op_id for op, _ in world.choices)
     payload = {
         "v": 1,
         "k": k,
         "model": model_name,
         "torn": bool(torn),
-        "world": sorted(op.op_id for op, _ in world.choices),
+        "world": world_ids,
         "seed": seed,
         "log": oplog_fingerprint(oplog_dict),
     }
     if fsync_fail is not None:
         payload["ff"] = fsync_fail
+    if torn:
+        resolved_log = load_oplog(oplog_dict) if log is None else log
+        if replay_combo_count(resolved_log, k, world_ids, True) > MAX_REPLAY_CANDIDATES:
+            payload["tears"] = sorted([op.op_id, ta] for op, ta in world.choices if ta is not None)
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     encoded = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
     return f"bp1.{encoded}"
@@ -240,7 +246,7 @@ def format_failure_block(
     cause = _select_cause(prop_name, log, k, world)
     lines.append(f"   cause:     {cause}")
     token = make_replay_token(
-        oplog_dict, k, model_name, torn, world, seed, fsync_fail=fsync_fail
+        oplog_dict, k, model_name, torn, world, seed, fsync_fail=fsync_fail, log=log
     )
     if shrink_hit_cap:
         lines.append(f"shrink: stopped at {shrink_cap} checks")

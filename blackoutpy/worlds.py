@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from itertools import product
+import math
 
 from blackoutpy.model import (
     ABSENT,
@@ -13,6 +14,9 @@ from blackoutpy.model import (
     split_path,
     validate_path,
 )
+
+
+MAX_REPLAY_CANDIDATES = 65536
 
 
 @dataclass(frozen=True)
@@ -171,6 +175,32 @@ def iter_worlds(log, k, model, torn=False):
             elif state == "tear":
                 selected.append((unit.ops[0], torn_at))
         yield World(crash_point=k, choices=tuple(selected))
+
+
+def unit_replay_choices(unit, target_ids, torn):
+    """Return replay choice tuples for one Unit matching target_ids, or None if impossible."""
+    op_ids = {op.op_id for op in unit.ops}
+    present = op_ids & target_ids
+    if not present:
+        return None if unit.forced else ((),)
+    if present != op_ids:
+        return None
+    choices = [tuple((op, None) for op in unit.ops)]
+    if torn and not unit.forced and len(unit.ops) == 1 and unit.tear_points:
+        choices.extend(((unit.ops[0], j),) for j in unit.tear_points)
+    return tuple(choices)
+
+
+def replay_combo_count(log, k, world_ids, torn):
+    """Return total legacy replay candidate combinations for (log, k, world_ids, torn)."""
+    target_ids = set(world_ids)
+    counts = []
+    for unit in build_units(log, k):
+        opts = unit_replay_choices(unit, target_ids, torn)
+        if opts is None:
+            return 0
+        counts.append(len(opts))
+    return math.prod(counts)
 
 
 def list_worlds(log, k, model, torn=False):
