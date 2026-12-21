@@ -12,7 +12,7 @@ from blackoutpy.errors import (
 from blackoutpy.faults import parse_fsync_fail
 from blackoutpy.limits import DEFAULT_CHECKS_TIMEOUT, DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
 from blackoutpy.model import ABSENT, OpLog, load_oplog, split_path
-from blackoutpy.observe import ReadTrap, classify_pruning, pruning_active
+from blackoutpy.observe import ReadTrap, pruning_active
 from blackoutpy.session import RecordedRun, activate, run_recorded
 from blackoutpy.shrink import DEFAULT_SHRINK_CAP, shrink_world
 from blackoutpy.verdicts import VerdictRecord, combine, single
@@ -98,17 +98,6 @@ def _rebuild_vfs_from_image(observes, image):
     return Vfs(dirs=dirs, files=files)
 
 
-def _inode_paths_map(log):
-    mapping = {}
-    for inode_id, (path, _) in enumerate(log.setup_files, start=1):
-        mapping.setdefault(inode_id, set()).add(path)
-    for op in log.micro_ops:
-        if op.kind == "L" and isinstance(op.target, int):
-            full = op.name if op.dir_path == "" else f"{op.dir_path}/{op.name}"
-            mapping.setdefault(op.target, set()).add(full)
-    return mapping
-
-
 def _normalize_observes(observes, full_observes):
     """Ensure normalized list contains requested files plus all directory listings from full."""
     files = {item for item in observes if isinstance(item, str)}
@@ -127,8 +116,6 @@ def _wrap_checker(
     funcs=(),
     *,
     obs_files=None,
-    inode_paths=None,
-    tainted_all=None,
     trap_hits=None,
 ):
     """Wrap check(root, acked) with per-(image, prop, acked) caching and a ReadTrap."""
@@ -151,12 +138,12 @@ def _wrap_checker(
         except BlackoutpyError:
             raise
         except Exception as exc:
-            _record_trap_hits(trap, obs_files, inode_paths, tainted_all, trap_hits)
+            _record_trap_hits(trap, obs_files, trap_hits)
             messages[key] = f"{type(exc).__name__}: {exc}"
             cache[key] = False
             return False
 
-        _record_trap_hits(trap, obs_files, inode_paths, tainted_all, trap_hits)
+        _record_trap_hits(trap, obs_files, trap_hits)
         if outcome is None or outcome is True:
             cache[key] = True
             return True
@@ -175,17 +162,13 @@ def _wrap_checker(
     return _checker
 
 
-def _record_trap_hits(trap, obs_files, inode_paths, tainted_all, trap_hits):
+def _record_trap_hits(trap, obs_files, trap_hits):
     if trap_hits is None or obs_files is None:
         return
+    # trap.paths records every file path looked up on the rebuilt Vfs (which has no links).
     for path in trap.paths:
         if path not in obs_files:
             trap_hits.add(path)
-    if tainted_all and inode_paths:
-        for ino in trap.read_inodes & tainted_all:
-            for path in inode_paths.get(ino, ()):
-                if path not in obs_files:
-                    trap_hits.add(path)
 
 
 def _shrink_verdict_record(log, observes, torn, record, wrapped, max_shrink_checks):
@@ -232,15 +215,8 @@ def _run_properties_pass(
     prune,
     has_recovery,
     pruner,
-    inode_paths,
 ):
     obs_files = {item for item in current_observes if isinstance(item, str)}
-    pruner_fn = classify_pruning if pruner is None else pruner
-    tainted_all = set()
-    if prune:
-        for k in range(len(log.calls) + 1):
-            _, _, tainted_k = pruner_fn(log, k, current_observes, has_recovery=has_recovery)
-            tainted_all.update(tainted_k)
     trap_hits = set() if prune else None
     read_obs = full_observes if prune else None
     rebuild_obs = full_observes if prune else current_observes
@@ -260,8 +236,6 @@ def _run_properties_pass(
             messages,
             funcs=funcs,
             obs_files=obs_files if prune else None,
-            inode_paths=inode_paths,
-            tainted_all=frozenset(tainted_all) if prune else None,
             trap_hits=trap_hits,
         )
         with time_limit(checks_timeout):
@@ -318,7 +292,6 @@ def explore_properties(
     full_observes = build_full_observes(log)
     prune = pruning_active(observes, has_recovery=has_recovery)
     current_observes = _normalize_observes(observes, full_observes) if prune else full_observes
-    inode_paths = _inode_paths_map(log)
     expanded = set()
 
     for round_idx in range(MAX_EXPANSION_ROUNDS + 1):
@@ -338,7 +311,6 @@ def explore_properties(
             prune=prune,
             has_recovery=has_recovery,
             pruner=pruner,
-            inode_paths=inode_paths,
         )
         if not hits:
             break

@@ -1,4 +1,4 @@
-"""Built-in check(root, acked) factories following D32 semantics."""
+"""Built-in check(root, acked) factories returning True on pass or a failure message string."""
 
 import json
 import os

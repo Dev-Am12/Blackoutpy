@@ -186,4 +186,6 @@ File: [`docs/decisions/08-hardening.md`](docs/decisions/08-hardening.md)
 | [D-83](docs/decisions/08-hardening.md#d-83-emit-self-contained-unittest-regression-files-with---emit-test) | Emit self-contained unittest regression files with `--emit-test` |
 | [D-84](docs/decisions/08-hardening.md#d-84-share-the-documented-command-cache-in-claim_check-and-test-windows-shell-quoting-in-ci) | Share `claim_check` command cache and check Windows shell quoting in CI |
 | [D-85](docs/decisions/08-hardening.md#d-85-split-patchpy-and-clipy-under-500-lines-and-replace-private-vfsfakefds-accesses) | Split `patch.py`/`cli.py` under 500 lines and add public `Vfs`/`FakeFds` helpers |
-| [D-86](docs/decisions/08-hardening.md#d-86-an-emitted-test-must-run-wherever-the-check-ran) | An emitted test carries setup files and is refused early across drives |
+| [D-86](docs/decisions/08-hardening.md#d-86-raise-posix-style-oserror-or-named-refusals-on-virtual-root-and-opendirectory) | Raise POSIX-style errors on virtual root and `open(dir)` |
+| [D-87](docs/decisions/08-hardening.md#d-87-an-emitted-test-must-run-wherever-the-check-ran) | An emitted test carries setup files and is refused early across drives |
+| [D-88](docs/decisions/08-hardening.md#d-88-fix-strict-shrink-monotonicity-readtrap-inode-mismatch-and-wrapped-fsync-eio) | Fix strict shrink scan, ReadTrap inode mismatch, and wrapped fsync EIO |

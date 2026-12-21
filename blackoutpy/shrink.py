@@ -153,18 +153,14 @@ def _shrink_strict(k, units, by_id, budget):
                 if budget.hit_cap:
                     return None
 
-    # Binary search shortest failing prefix when no boundary tear is required.
+    # Scan upward for the true shortest failing prefix; failure may not be monotonic.
     if best_tear is None and best_count > 0:
-        lo, hi = 0, best_count
-        while lo < hi:
-            mid = (lo + hi) // 2
-            if budget.test(_make(mid, None)):
-                hi = mid
-            elif budget.hit_cap:
+        for count in range(best_count):
+            if budget.test(_make(count, None)):
+                best_count = count
+                break
+            if budget.hit_cap:
                 return None
-            else:
-                lo = mid + 1
-        best_count = hi
 
     return _make(best_count, best_tear)
 

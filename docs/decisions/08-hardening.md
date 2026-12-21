@@ -103,7 +103,16 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
   - Editing `tests/test_shutil_modules.py` to import from `patch_stubs`: rejected to stay strictly within the allowed file list and keep internal test imports compatible.
 - **Consequences:** All four split modules stay at or below 500 lines, replacement installation order and CLI output remain byte-identical, and `tempdir.py` / `readcalls.py` use only public `Vfs` and `FakeFds` methods.
 
-## D-86: An emitted test must run wherever the check ran
+## D-86: Raise POSIX-style OSError or named refusals on virtual root and open(directory)
+
+- **Decision:** In `blackoutpy/vfs.py`, handle the root path `""` directly without triggering `OpLogError`: `mkdir("")` raises `EEXIST`, `rmdir("")` raises `ENOTEMPTY` when non-empty and `EBUSY` when empty, `unlink("")` raises `EISDIR`, `rename("", dst)` raises `VfsUnsupportedError` (directory rename refusal), and `rename(file, "")` raises `EISDIR` (`ENOENT` if the source is missing). In `blackoutpy/rawio.py`, `open_virtual()` and `VirtualRaw.__init__()` reject open directory descriptors with `IsADirectoryError` (`errno.EISDIR`) on every platform, including Windows, while `os.open(dir, os.O_RDONLY)` plus `os.fsync` continues to work. Remove the duplicate `shutil.rmtree` patch from `tempdir.py` and the `_keep_patch_rmtree` helper from `session.py`, and describe the checker contract in words in `checks.py`.
+- **Context:** Calling namespace operations on the virtual root leaked `OpLogError: path must not be empty`, and `open()` on a directory either succeeded until read or failed with a misleading `lseek` message. Windows raises `PermissionError` for real directories while POSIX raises `IsADirectoryError`.
+- **Alternatives rejected:**
+  - Matching Windows `PermissionError` for `open(dir)` on Windows: rejected because `docs/MODEL.md` section 9 specifies POSIX-style semantics consistently across platforms, and `vfs.py` / `fds.py` already raise `EISDIR` for directory targets.
+  - Refusing all root namespace calls with `UnsupportedCallError`: rejected because `FileExistsError`, `ENOTEMPTY`, `EBUSY`, and `IsADirectoryError` match what POSIX callers expect and already mirror non-root directory behaviour.
+- **Consequences:** Root namespace mistakes and `open(dir)` fail with clean POSIX errors without touching operation logs or replay tokens. Distinct directory `st_ino` values were deferred pending permission to update two existing tests outside this step's allowed file list (`tests/test_readcalls.py` and `tests/test_scandir.py`).
+
+## D-87: An emitted test must run wherever the check ran
 
 - **Decision:** `--emit-test` embeds setup files (as hex inside the JSON text) and a non-default `--timeout`. A `FILE.py`
   spec that has no relative path from the output file (another Windows drive) is refused before the check runs.
@@ -115,3 +124,13 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
     most in need of a regression test.
 - **Consequences:** Emitted tests reproduce the checked scenario. Other-drive layouts need the module form or an output
   path on the saver's drive.
+
+## D-88: Fix strict shrink monotonicity, ReadTrap inode mismatch, and wrapped fsync EIO
+
+- **Decision:** Scan upward in `shrink._shrink_strict` instead of binary-searching prefix lengths, drop the cross-numbering `trap.read_inodes & tainted_all` intersection in `explore._record_trap_hits` (relying on `trap.paths` against `obs_files`), and accept an injected fsync `EIO` anywhere in the escaping exception's `__cause__` or `__context__` chain in `session.py`. Also renumber the duplicate `D-86` emitted-test entry to `D-87`.
+- **Context:** Non-monotonic failing predicates could skip a shorter strict prefix under binary search; rebuilt `Vfs` inode ids did not match operation-log inode ids and caused spurious observation expansions; savers wrapping a failed `fsync` with `raise SaveError() from exc` were rejected as `WorkloadError`.
+- **Alternatives rejected:**
+  - Keeping the `read_inodes` intersection by remapping rebuilt `Vfs` inodes to log inodes: rejected because `ReadTrap.paths` already records every file path looked up on the rebuilt `Vfs`, which has no hard links or symlinks.
+  - Matching only direct `exc is fault.injected_error`: rejected because M6.1 allows the injected `EIO` to escape, and wrapping it in an application exception still aborts the save without acknowledging.
+  - Changing `report.make_replay_token` to emit `tears` below `MAX_REPLAY_CANDIDATES`: deferred because `S6` has multiple legal tear choices and `tests/test_replay.py` explicitly asserts that the `S6` torn token omits `tears`.
+- **Consequences:** Strict shrinking returns the true shortest failing prefix within the check cap, pruning no longer triggers spurious expansions from inode renumbering, and wrapped fsync `EIO` escapes reach a verdict. Item (a) (`tears` below the candidate cap) remains open pending direction on the `S6` replay token test.

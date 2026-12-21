@@ -67,14 +67,6 @@ def ack(token):
     return None
 
 
-def _keep_patch_rmtree(saved, saved_temp):
-    # tempdir.py (outside this step's allowed files) still replaces shutil.rmtree without the
-    # refusal marker; keep patch.py's MODULE_REFUSALS stub active for the session.
-    if "shutil.rmtree" in saved and "shutil.rmtree" in saved_temp:
-        parent, attr, _ = saved["shutil.rmtree"]
-        setattr(parent, attr, saved_temp["shutil.rmtree"])
-
-
 @contextmanager
 def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED, funcs=(), read_trap=None):
     """Install interception, tempdir, alias sweep, bytecode guard, and tripwire."""
@@ -86,7 +78,6 @@ def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED, funcs=()
         vfs, fds, root=root, accepted=accepted, urandom_fn=det.urandom, getpid_fn=det.getpid
     )
     saved_temp = tempdir.install(vfs, root=root, seed=seed)
-    _keep_patch_rmtree(saved, saved_temp)
     registry = sweep.build_registry(saved, saved_temp)
     saved_sweep = sweep.install_stdlib(registry) + (sweep.install(funcs, registry) if funcs else [])
     prev_errors = begin_error_recording()
@@ -110,6 +101,27 @@ def activate(vfs, root=VIRTUAL_ROOT, seed=tempdir.DEFAULT_TEMPDIR_SEED, funcs=()
         determinism.restore(det)
 
 
+def _caused_by(exc, target):
+    """Return True if target appears in exc or its __cause__/__context__ chain."""
+    if target is None:
+        return False
+    seen = set()
+    stack = [exc]
+    while stack:
+        cur = stack.pop()
+        if cur is target:
+            return True
+        ident = id(cur)
+        if ident in seen:
+            continue
+        seen.add(ident)
+        if cur.__cause__ is not None:
+            stack.append(cur.__cause__)
+        if cur.__context__ is not None:
+            stack.append(cur.__context__)
+    return False
+
+
 def _execute_once(
     workload,
     dirs,
@@ -130,7 +142,6 @@ def _execute_once(
         vfs, fds, root=root, accepted=accepted, urandom_fn=det.urandom, getpid_fn=det.getpid
     )
     saved_temp = tempdir.install(vfs, root=root, seed=seed)
-    _keep_patch_rmtree(saved, saved_temp)
     registry = sweep.build_registry(saved, saved_temp)
     saved_sweep = sweep.install_stdlib(registry) + sweep.install(all_funcs, registry)
     prev_errors = begin_error_recording()
@@ -147,7 +158,7 @@ def _execute_once(
                 workload(root)
         except BaseException as exc:
             raise_if_swallowed(get_recorded_errors(), exc)
-            if fault.injected_error is not None and exc is fault.injected_error:
+            if _caused_by(exc, fault.injected_error):
                 escaped = True
             elif isinstance(exc, BlackoutpyError):
                 raise
