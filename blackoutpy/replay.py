@@ -20,6 +20,7 @@ from blackoutpy.saver import (
     _make_durability_check,
     _record_old_state,
     _sanity_load,
+    normalize_setup_files,
 )
 from blackoutpy.session import ack, run_recorded
 from blackoutpy.shrink import is_legal_world
@@ -248,8 +249,9 @@ def replay_recorded(token, recorded, properties, *, funcs=(), timeout=DEFAULT_WO
     )
 
 
-def replay(token, save, load, old, new, order=None, *, timeout=DEFAULT_WORKLOAD_TIMEOUT):
+def replay(token, save, load, old, new, order=None, *, timeout=DEFAULT_WORKLOAD_TIMEOUT, setup_files=None):
     """Replay a bp1 token against save/load using the token's seed and return a Report."""
+    normalize_setup_files(setup_files)
     data = decode_replay_token(token)
     workload_timeout = None if timeout is None else validate_timeout(timeout)
     checks_timeout = None if workload_timeout is None else workload_timeout * 4.0
@@ -257,7 +259,8 @@ def replay(token, save, load, old, new, order=None, *, timeout=DEFAULT_WORKLOAD_
     resolved_order, order_source, _ = _detect_order(save, order)
 
     base_dirs, base_files, _ = _record_old_state(
-        save, load, old, resolved_order, order_source, workload_timeout, checks_timeout, seed
+        save, load, old, resolved_order, order_source, workload_timeout, checks_timeout, seed,
+        setup_files=setup_files,
     )
 
     def _run_main(root):

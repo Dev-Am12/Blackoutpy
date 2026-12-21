@@ -63,3 +63,13 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
   - Emitting JSON errors only on stderr: rejected because CI consumers parse stdout with a single schema regardless of exit status.
   - Embedding JSON formatting directly inside `blackoutpy/cli.py`: rejected to keep CLI orchestration separate from serialization and avoid growing `cli.py`.
 - **Consequences:** CI consumers get a stable ASCII JSON contract across success, failure, and error paths, while human text output remains byte-identical.
+
+## D-82: Repeatable --setup-file NAME=PATH places initial files under data/ before save(old)
+
+- **Decision:** Add repeatable `--setup-file NAME=PATH` on `check` and `replay` and `setup_files` (`dict[str, bytes]`) on `check_saver()` and `replay()`. Validate `NAME` as a single filename (rejecting empty, `/`, `\`, `.`, `..`, NUL, drive letters, and duplicates) and read `PATH` as raw bytes placed at `data/NAME` before `save(old)` runs. Disable automatic empty-file retry whenever setup files are supplied, print `setup:      files placed before save(old): ...` (sanitized and sorted) directly after `scenario:`, and keep the `bp1.` replay token format unchanged.
+- **Context:** Savers that parse real earlier content (for example updating a field inside an existing JSON document) still failed even after the empty-file retry of `D-76`.
+- **Alternatives rejected:**
+  - Embedding setup file bytes inside the `bp1.` replay token: rejected because existing tokens stay compact and unchanged, and mismatched setup files already fail fingerprint or legality checks.
+  - Allowing subdirectories in `NAME`: rejected to keep the option minimal and prevent path-traversal mistakes.
+  - Still running the empty-file retry when `--setup-file` is provided: rejected because replacing explicit initial files with an empty `data/state.json` would hide user mistakes.
+- **Consequences:** Savers needing real prior files now check and replay cleanly without changing token format, while runs without `--setup-file` stay byte-identical.

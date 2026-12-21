@@ -337,7 +337,8 @@ def _largest_multi_sector_write(log):
 
 
 def _report_header_lines(
-    safe_save, safe_params, order, order_source, safe_loader, old_val, result, fsync_info, setup_retry
+    safe_save, safe_params, order, order_source, safe_loader, old_val, result, fsync_info,
+    setup_retry, setup_files=(),
 ):
     models_text = "strict, relaxed" if result.model == "both" else result.model
     torn_text = "on" if result.torn else "off"
@@ -348,7 +349,10 @@ def _report_header_lines(
         f"loader:     {safe_loader}(path)",
         f"scenario:   the file holds {old_repr}; {safe_save}(new) runs; then the program reports success",
     ]
-    if setup_retry:
+    if setup_files:
+        names = ", ".join(sanitize_text(name) for name in sorted(setup_files))
+        lines.append(f"setup:      files placed before save(old): {names}")
+    elif setup_retry:
         lines.append(
             "setup:      save(old) needs an existing file; "
             "started from an empty data/state.json and ran save(old) twice"
@@ -437,11 +441,12 @@ def build_saver_report(
     barrier_info=None,
     materialize_requested=False,
     setup_retry=False,
+    setup_files=(),
 ):
     """Render a deterministic ASCII report for check_saver()."""
     lines = _report_header_lines(
         sanitize_text(save_name), sanitize_text(params_text), order, order_source,
-        sanitize_text(loader_name), old_val, result, fsync_info, setup_retry,
+        sanitize_text(loader_name), old_val, result, fsync_info, setup_retry, setup_files,
     )
     lines.extend(_report_verdict_lines(result, fsync_info, barrier_info))
     block_lines, failing_details, failing_worlds, exit_code = _collect_failure_blocks(result, fsync_info)

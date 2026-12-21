@@ -41,8 +41,9 @@ crashes during recovery; sector sizes other than 512; reordering below the units
 through `ctypes` or another C extension are not intercepted, so they reach the real system unseen.
 
 The old state is built by running `save(old)` on an empty disk. If that raises `FileNotFoundError`, it is retried once
-from an empty `data/state.json`, calling `save(old)` twice, and the report prints a `setup:` line. A saver that needs
-real earlier content, or other files already in place, is not handled.
+from an empty `data/state.json`, calling `save(old)` twice, and the report prints a `setup:` line. For a saver that
+reads real earlier content, pass `--setup-file NAME=PATH` (repeatable; places `PATH` at `data/NAME` before `save(old)`
+and disables the empty-file retry).
 
 ## Accepted without modelling
 
