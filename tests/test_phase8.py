@@ -7,9 +7,11 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import time
 import unittest
+from unittest import mock
 
-from blackoutpy import check_saver, cli, explore, replay
+from blackoutpy import barriers, check_saver, cli, determinism, emit, explore, replay, saver, sweep
 from blackoutpy.errors import EQUAL_OLD_NEW_MSG, UsageError
 from blackoutpy.model import load_oplog
 from blackoutpy.replay import decode_replay_token, replay_recorded
@@ -205,6 +207,135 @@ class Phase8CorrectnessTests(unittest.TestCase):
                     self.assertEqual(ctx.exception.errno, errno.EBADF)
             finally:
                 os.close(real_fd)
+
+    def test_8_2_1_emit_test_wording(self):
+        """Help, docstrings, and README describe emit-test as standalone using blackoutpy."""
+        phrase = "standalone unittest file that uses blackoutpy"
+        self.assertIn(phrase, emit.__doc__ or "")
+        self.assertNotIn("self-contained", (emit.__doc__ or "").lower())
+        help_buf = io.StringIO()
+        with contextlib.redirect_stdout(help_buf):
+            with self.assertRaises(SystemExit):
+                cli.main(["check", "--help"])
+        self.assertIn(phrase, " ".join(help_buf.getvalue().split()))
+        self.assertNotIn("self-contained", help_buf.getvalue().lower())
+        readme = " ".join((Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn("standalone `unittest` file that uses blackoutpy", readme)
+
+    def test_8_2_2_sweep_drops_unused_shutil_rmtree(self):
+        """sweep.py has no unused shutil import or dead shutil.rmtree entry."""
+        self.assertNotIn("shutil.rmtree", [row[0] for row in sweep._TEMPDIR_REGISTRY_ATTRS])  # noqa: SLF001
+        self.assertNotIn("shutil", vars(sweep))
+
+    def test_8_2_3_emitted_loader_cleans_sys_modules_on_error(self):
+        """Emitted _load_file_module removes its sys.modules entry when exec_module raises."""
+        import importlib.util
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad_mod.py"
+            bad.write_text("raise RuntimeError('import boom')\n", encoding="utf-8", newline="\n")
+            out_file = Path(tmp) / "test_emitted.py"
+            src = emit.render_emitted_test(
+                f"{bad}:save", "load", str(out_file),
+                old_val=1, new_val=2, order=None, model="both",
+                torn=False, fsync_fail=None, seed=0,
+            )
+            out_file.write_text(src, encoding="utf-8", newline="\n")
+            spec = importlib.util.spec_from_file_location("_bp_emit_check", out_file)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            mod_name = "_blackoutpy_test_cleanup_target"
+            sys.modules.pop(mod_name, None)
+            with self.assertRaises(RuntimeError):
+                mod._load_file_module(mod_name, ("bad_mod.py",))  # noqa: SLF001
+            self.assertNotIn(mod_name, sys.modules)
+
+    def test_8_2_4_materialize_and_emit_test_same_path_refused(self):
+        """--materialize and --emit-test pointing to the same path exit 2 before running check."""
+        with tempfile.TemporaryDirectory() as tmp:
+            same = Path(tmp) / "same_target"
+            err = io.StringIO()
+            with mock.patch.object(cli, "check_saver", side_effect=AssertionError("must not run")):
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    rc = cli.main([
+                        "check", "examples/gallery.py:s5_save", "load",
+                        "--old", '{"a": 1}', "--new", '{"a": 2}',
+                        "--materialize", str(same), "--emit-test", str(same),
+                    ])
+            self.assertEqual(rc, 2)
+            self.assertIn("same path", err.getvalue())
+
+    def test_8_2_5_emit_nothing_to_write_reaches_out(self):
+        """When nothing fails, the emit-test notice appears in both stdout and --out."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out_report = Path(tmp) / "report.txt"
+            emit_path = Path(tmp) / "unused_test.py"
+            out_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf):
+                rc = cli.main([
+                    "check", "examples/gallery.py:s5_save", "load",
+                    "--old", '{"a": 1}', "--new", '{"a": 2}',
+                    "--emit-test", str(emit_path), "--out", str(out_report),
+                ])
+            self.assertEqual(rc, 0)
+            self.assertFalse(emit_path.exists())
+            self.assertIn(emit.NOTHING_TO_WRITE_MSG, out_buf.getvalue())
+            self.assertIn(emit.NOTHING_TO_WRITE_MSG, out_report.read_text(encoding="utf-8"))
+
+    def test_8_2_6_barrier_report_early_and_normal_keys_match(self):
+        """barrier_report returns identical dict keys on early UNSAFE return and normal return."""
+        run_s1 = run_recorded(
+            lambda r: (gallery.s1_save(os.path.join(r, "data", "state.json"), {"a": 2}), ack("new")),
+            dirs=("data",), files={"data/state.json": b'{"a": 1}'},
+        )
+        run_s5 = run_recorded(
+            lambda r: (gallery.s5_save(os.path.join(r, "data", "state.json"), {"a": 2}), ack("new")),
+            dirs=("data",), files={"data/state.json": b'{"a": 1}'},
+        )
+        props = {
+            "ATOMICITY": saver._make_atomicity_check(gallery.load, {"a": 1}, {"a": 2}),  # noqa: SLF001
+            "DURABILITY": saver._make_durability_check(gallery.load, {"a": 2}),  # noqa: SLF001
+        }
+        early = barriers.barrier_report(run_s1, props)
+        normal = barriers.barrier_report(run_s5, props)
+        self.assertEqual(set(early.keys()), set(normal.keys()))
+
+    def test_8_2_7_determinism_sleep_nan_raises_value_error(self):
+        """determinism's patched time.sleep(nan) matches live time.sleep(nan) ValueError."""
+        with self.assertRaises(ValueError) as live_ctx:
+            time.sleep(float("nan"))
+        det = determinism.install(seed=0)
+        try:
+            with self.assertRaises(ValueError) as shimmed_ctx:
+                time.sleep(float("nan"))
+        finally:
+            determinism.restore(det)
+        self.assertEqual(str(shimmed_ctx.exception), str(live_ctx.exception))
+
+    def test_8_2_8_setup_file_regular_only_and_api_size_caps(self):
+        """--setup-file rejects directories; Python API setup_files enforces Vfs size caps."""
+        with tempfile.TemporaryDirectory() as tmp:
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                rc = cli.main([
+                    "check", "examples/gallery.py:s1_save", "load",
+                    "--old", '{"a": 1}', "--new", '{"a": 2}',
+                    "--setup-file", f"dir.json={tmp}",
+                ])
+            self.assertEqual(rc, 2)
+            self.assertIn("not a regular file", err.getvalue())
+
+        with mock.patch.object(saver, "MAX_FILE_SIZE", 5):
+            with self.assertRaises(UsageError) as ctx:
+                saver.normalize_setup_files({"big.bin": b"123456"})
+            self.assertIn("maximum file size", str(ctx.exception))
+
+        with mock.patch.object(saver, "MAX_FILE_SIZE", 100), mock.patch.object(
+            saver, "MAX_TOTAL_WRITTEN", 8
+        ):
+            with self.assertRaises(UsageError) as ctx2:
+                saver.normalize_setup_files({"a.bin": b"12345", "b.bin": b"12345"})
+            self.assertIn("total size", str(ctx2.exception))
 
 
 if __name__ == "__main__":

@@ -29,6 +29,7 @@ from blackoutpy.materialize import materialize_report, validate_materialize_dir
 from blackoutpy.observe import ReadTrap
 from blackoutpy.report import build_saver_report, shorten
 from blackoutpy.session import ack, activate, run_recorded
+from blackoutpy.vfs import MAX_FILE_SIZE, MAX_TOTAL_WRITTEN
 
 
 _PATH_NAMES = frozenset((
@@ -220,11 +221,18 @@ def normalize_setup_files(setup_files):
     if not isinstance(setup_files, dict):
         raise UsageError("setup_files must be a dict mapping file names to bytes")
     initial = {}
+    total_bytes = 0
     for name, data in setup_files.items():
         validate_setup_name(name)
         if not isinstance(data, (bytes, bytearray)):
             raise UsageError(f"setup file {name!r} must have bytes content")
-        initial[f"data/{name}"] = bytes(data)
+        raw = bytes(data)
+        if len(raw) > MAX_FILE_SIZE:
+            raise UsageError(f"setup file {name!r} exceeds maximum file size ({len(raw)} > {MAX_FILE_SIZE} bytes)")
+        total_bytes += len(raw)
+        if total_bytes > MAX_TOTAL_WRITTEN:
+            raise UsageError(f"setup_files total size exceeds maximum ({total_bytes} > {MAX_TOTAL_WRITTEN} bytes)")
+        initial[f"data/{name}"] = raw
     return initial, tuple(sorted(setup_files.keys()))
 
 

@@ -178,6 +178,7 @@ def barrier_report(
     if _is_both_unsafe(base_verdicts):
         return {
             "entries": [], "pairs": [], "truncated": False, "total_barriers": 0, "tested_barriers": 0,
+            "total_pairs": 0, "pairs_truncated": False,
             "lines": ["barriers:   not ranked because ATOMICITY and DURABILITY are already UNSAFE"],
         }
     all_indices, tested_indices, truncated = _select_barrier_indices(recorded.oplog["calls"])

@@ -1,6 +1,5 @@
 """Scoped one-level alias sweeper rebinding captured originals during a session."""
 
-import shutil
 import sys
 import tempfile
 
@@ -18,7 +17,6 @@ _TEMPDIR_REGISTRY_ATTRS = (
     ("NamedTemporaryFile", tempfile, "NamedTemporaryFile"),
     ("TemporaryFile", tempfile, "TemporaryFile"),
     ("TemporaryDirectory.cleanup", tempfile.TemporaryDirectory, "cleanup"),
-    ("shutil.rmtree", shutil, "rmtree"),
 )
 
 

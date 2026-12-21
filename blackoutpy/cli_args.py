@@ -87,7 +87,7 @@ def _add_check_parser(sub):
     )
     p_check.add_argument(
         "--emit-test", default=None, metavar="PATH",
-        help="Write a self-contained unittest regression file at PATH when a failure is found.",
+        help="Write a standalone unittest file that uses blackoutpy at PATH when a failure is found.",
     )
     p_check.add_argument("--json", action="store_true", help="Emit one JSON object on stdout.")
     p_check.add_argument("--out", default=None, metavar="FILE", help="Also write the report to FILE.")

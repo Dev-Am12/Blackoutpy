@@ -1,4 +1,4 @@
-"""Emit a self-contained unittest regression file for a failing saver check."""
+"""Emit a standalone unittest file that uses blackoutpy for a failing saver check."""
 
 import hashlib
 import json
@@ -93,9 +93,17 @@ def _file_loader_lines():
         "    added = parent not in sys.path",
         "    if added:",
         "        sys.path.insert(0, parent)",
+        "    had_prev = mod_name in sys.modules",
+        "    prev_mod = sys.modules.get(mod_name)",
         "    sys.modules[mod_name] = module",
         "    try:",
         "        spec.loader.exec_module(module)",
+        "    except BaseException:",
+        "        if had_prev:",
+        "            sys.modules[mod_name] = prev_mod",
+        "        else:",
+        "            sys.modules.pop(mod_name, None)",
+        "        raise",
         "    finally:",
         "        if added:",
         "            sys.path.remove(parent)",
@@ -202,7 +210,7 @@ def render_emitted_test(
     setup_files=None,
     timeout=DEFAULT_WORKLOAD_TIMEOUT,
 ):
-    """Render deterministic, self-contained unittest source for the given check."""
+    """Render deterministic standalone unittest source that uses blackoutpy."""
     save_left, save_name, load_left, load_name = _parse_spec_sides(save_spec, load_spec)
     save_expr, save_is_file = _module_loader_expr(save_left, out_path)
     if load_left == save_left:

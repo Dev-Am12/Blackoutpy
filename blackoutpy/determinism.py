@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import hashlib
+import math
 import random
 import time
 import uuid  # noqa: F401  (imported so patch.install always installs uuid.uuid1/getnode refusals)
@@ -90,6 +91,9 @@ def _install_clocks(seed_off, saved_attrs):
         saved_attrs.append((time, "sleep", real_sleep))
 
         def _sleep(secs):
+            if math.isnan(secs):
+                real_sleep(secs)
+                raise ValueError("Invalid value NaN (not a number)")
             if secs < 0:
                 raise ValueError("sleep length must be non-negative")
             if secs == 0:
