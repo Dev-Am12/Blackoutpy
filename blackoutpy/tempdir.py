@@ -2,7 +2,6 @@
 
 import os
 import random
-import shutil
 import tempfile
 
 from blackoutpy.errors import UnsupportedCallError, raise_tool_error
@@ -89,13 +88,6 @@ def _refuse_tempdir_cleanup(self, *_args, **_kwargs):
     ))
 
 
-def _refuse_rmtree(*_args, **_kwargs):
-    raise_tool_error(UnsupportedCallError(
-        "`shutil.rmtree` is not supported inside a checked save: "
-        "remove files with os.unlink and empty directories with os.rmdir instead"
-    ))
-
-
 def _make_named_temp_file(vfs, orig_ntf):
     def _named_temp_file(
         mode="w+b",
@@ -157,7 +149,6 @@ def install(vfs, root, seed=DEFAULT_TEMPDIR_SEED):
         "NamedTemporaryFile": tempfile.NamedTemporaryFile,
         "TemporaryFile": tempfile.TemporaryFile,
         "TemporaryDirectory.cleanup": tempfile.TemporaryDirectory.cleanup,
-        "shutil.rmtree": shutil.rmtree,
     }
     gettempdir_fn, mkstemp_fn, mkdtemp_fn, ntf_fn = _make_temp_wrappers(vfs, saved)
     tempfile.tempdir = os.path.join(root, "tmp")
@@ -168,12 +159,11 @@ def install(vfs, root, seed=DEFAULT_TEMPDIR_SEED):
     tempfile.NamedTemporaryFile = ntf_fn
     tempfile.TemporaryFile = _refuse_temporary_file
     tempfile.TemporaryDirectory.cleanup = _refuse_tempdir_cleanup
-    shutil.rmtree = _refuse_rmtree
     return saved
 
 
 def restore(saved):
-    """Restore every saved tempfile and shutil attribute by identity."""
+    """Restore every saved tempfile attribute by identity."""
     tempfile.tempdir = saved["tempdir"]
     tempfile._name_sequence = saved["_name_sequence"]  # noqa: SLF001
     tempfile.gettempdir = saved["gettempdir"]
@@ -182,4 +172,3 @@ def restore(saved):
     tempfile.NamedTemporaryFile = saved["NamedTemporaryFile"]
     tempfile.TemporaryFile = saved["TemporaryFile"]
     tempfile.TemporaryDirectory.cleanup = saved["TemporaryDirectory.cleanup"]
-    shutil.rmtree = saved["shutil.rmtree"]

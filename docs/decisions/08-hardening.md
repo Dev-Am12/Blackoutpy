@@ -103,6 +103,15 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
   - Editing `tests/test_shutil_modules.py` to import from `patch_stubs`: rejected to stay strictly within the allowed file list and keep internal test imports compatible.
 - **Consequences:** All four split modules stay at or below 500 lines, replacement installation order and CLI output remain byte-identical, and `tempdir.py` / `readcalls.py` use only public `Vfs` and `FakeFds` methods.
 
+## D-86: Raise POSIX-style OSError or named refusals on virtual root and open(directory)
+
+- **Decision:** In `blackoutpy/vfs.py`, handle the root path `""` directly without triggering `OpLogError`: `mkdir("")` raises `EEXIST`, `rmdir("")` raises `ENOTEMPTY` when non-empty and `EBUSY` when empty, `unlink("")` raises `EISDIR`, `rename("", dst)` raises `VfsUnsupportedError` (directory rename refusal), and `rename(file, "")` raises `EISDIR` (`ENOENT` if the source is missing). In `blackoutpy/rawio.py`, `open_virtual()` and `VirtualRaw.__init__()` reject open directory descriptors with `IsADirectoryError` (`errno.EISDIR`) on every platform, including Windows, while `os.open(dir, os.O_RDONLY)` plus `os.fsync` continues to work. Remove the duplicate `shutil.rmtree` patch from `tempdir.py` and the `_keep_patch_rmtree` helper from `session.py`, and describe the checker contract in words in `checks.py`.
+- **Context:** Calling namespace operations on the virtual root leaked `OpLogError: path must not be empty`, and `open()` on a directory either succeeded until read or failed with a misleading `lseek` message. Windows raises `PermissionError` for real directories while POSIX raises `IsADirectoryError`.
+- **Alternatives rejected:**
+  - Matching Windows `PermissionError` for `open(dir)` on Windows: rejected because `docs/MODEL.md` section 9 specifies POSIX-style semantics consistently across platforms, and `vfs.py` / `fds.py` already raise `EISDIR` for directory targets.
+  - Refusing all root namespace calls with `UnsupportedCallError`: rejected because `FileExistsError`, `ENOTEMPTY`, `EBUSY`, and `IsADirectoryError` match what POSIX callers expect and already mirror non-root directory behaviour.
+- **Consequences:** Root namespace mistakes and `open(dir)` fail with clean POSIX errors without touching operation logs or replay tokens. Distinct directory `st_ino` values were deferred pending permission to update two existing tests outside this step's allowed file list (`tests/test_readcalls.py` and `tests/test_scandir.py`).
+
 ## D-86: An emitted test must run wherever the check ran
 
 - **Decision:** `--emit-test` embeds setup files (as hex inside the JSON text) and a non-default `--timeout`. A `FILE.py`

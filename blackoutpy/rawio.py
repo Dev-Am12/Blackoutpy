@@ -1,5 +1,6 @@
 """CPython C-buffered VirtualRaw and open_virtual matching io.FileIO / io.open."""
 
+import errno
 import io
 import os
 import warnings
@@ -122,6 +123,9 @@ class VirtualRaw(io.RawIOBase):
             self._readable = reading or updating
             self._writable = creating or writing or appending or updating
             self._mode = _raw_mode_string(creating, reading, writing, appending, updating)
+            is_dir, _ = fds.stat_info(fd)
+            if is_dir:
+                raise OSError(errno.EISDIR, os.strerror(errno.EISDIR), fd)
             if appending:
                 fds.lseek(fd, 0, os.SEEK_END)
         except BaseException:
@@ -271,6 +275,9 @@ def open_virtual(
 
     raw = None
     try:
+        is_dir, _ = fds.stat_info(fd)
+        if is_dir:
+            raise OSError(errno.EISDIR, os.strerror(errno.EISDIR), file)
         raw_mode = _raw_mode_string(creating, reading, writing, appending, updating)
         raw = VirtualRaw(fds, fd, raw_mode, closefd=closefd)
         raw.name = file

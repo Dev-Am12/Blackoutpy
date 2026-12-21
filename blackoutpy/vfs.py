@@ -214,6 +214,8 @@ class Vfs:
 
     def mkdir(self, path):
         """Create an empty directory at path."""
+        if path == "":
+            raise _os_error(errno.EEXIST, path)
         validate_path(path, allow_root=False, label="path")
         parent, name = self._walk_parent(path)
         if (parent, name) in self._entries:
@@ -224,6 +226,8 @@ class Vfs:
 
     def unlink(self, path):
         """Remove a regular file name without deleting its inode data."""
+        if path == "":
+            raise _os_error(errno.EISDIR, path)
         validate_path(path, allow_root=False, label="path")
         parent, name = self._walk_parent(path)
         entry = self._entries.get((parent, name))
@@ -237,6 +241,10 @@ class Vfs:
 
     def rmdir(self, path):
         """Remove an empty directory at path."""
+        if path == "":
+            if any(d == "" for d, _ in self._entries):
+                raise _os_error(errno.ENOTEMPTY, path)
+            raise _os_error(errno.EBUSY, path)
         validate_path(path, allow_root=False, label="path")
         parent, name = self._walk_parent(path)
         entry = self._entries.get((parent, name))
@@ -252,8 +260,14 @@ class Vfs:
 
     def rename(self, src, dst):
         """Atomically rename a regular file from src to dst (M3.5)."""
+        if src == "":
+            raise VfsUnsupportedError(
+                f"rename of a directory ({src!r} to {dst!r}) is not supported: "
+                "directory renames are not modelled"
+            )
         validate_path(src, allow_root=False, label="src")
-        validate_path(dst, allow_root=False, label="dst")
+        if dst != "":
+            validate_path(dst, allow_root=False, label="dst")
         src_parent, src_name = self._walk_parent(src)
         src_entry = self._entries.get((src_parent, src_name))
         if src_entry is None:
@@ -263,6 +277,8 @@ class Vfs:
                 f"rename of a directory ({src!r} to {dst!r}) is not supported: "
                 "directory renames are not modelled"
             )
+        if dst == "":
+            raise _os_error(errno.EISDIR, dst)
         dst_parent, dst_name = self._walk_parent(dst)
         dst_entry = self._entries.get((dst_parent, dst_name))
         if dst_entry is not None and dst_entry[0] == "dir":
