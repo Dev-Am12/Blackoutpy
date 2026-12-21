@@ -19,6 +19,7 @@ from blackoutpy.limits import validate_timeout
 from blackoutpy.replay import replay
 from blackoutpy.report import sanitize_text
 from blackoutpy.saver import check_saver, validate_setup_name
+from blackoutpy.vfs import MAX_FILE_SIZE, MAX_TOTAL_WRITTEN
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
@@ -213,6 +214,7 @@ def _load_setup_files(specs):
     if not specs:
         return None
     loaded = {}
+    total_bytes = 0
     for spec in specs:
         if "=" not in spec:
             raise UsageError(f"invalid --setup-file {spec!r}; expected NAME=PATH")
@@ -220,10 +222,21 @@ def _load_setup_files(specs):
         validate_setup_name(name)
         if name in loaded:
             raise UsageError(f"duplicate --setup-file name {name!r}")
+        src = Path(raw_path)
         try:
-            loaded[name] = Path(raw_path).read_bytes()
+            size = src.stat().st_size
         except OSError as exc:
             raise UsageError(f"could not read --setup-file {raw_path!r}: {exc.strerror or exc}") from None
+        if size > MAX_FILE_SIZE:
+            raise UsageError(f"--setup-file {name!r} exceeds maximum file size ({size} > {MAX_FILE_SIZE} bytes)")
+        if total_bytes + size > MAX_TOTAL_WRITTEN:
+            raise UsageError(f"--setup-file total size exceeds maximum ({total_bytes + size} > {MAX_TOTAL_WRITTEN} bytes)")
+        try:
+            data = src.read_bytes()
+        except OSError as exc:
+            raise UsageError(f"could not read --setup-file {raw_path!r}: {exc.strerror or exc}") from None
+        loaded[name] = data
+        total_bytes += len(data)
     return loaded
 
 
@@ -281,6 +294,8 @@ def _cmd_replay(args):
         save_fn, load_fn = _resolve_save_and_load(args.save, args.load)
         old_val = _load_json_value(args.old, args.old_file, "--old", "--old-file")
         new_val = _load_json_value(args.new, args.new_file, "--new", "--new-file")
+        if old_val == new_val:
+            raise UsageError(EQUAL_OLD_NEW_MSG)
         timeout = validate_timeout(args.timeout, flag="--timeout")
         setup_files = _load_setup_files(args.setup_file)
         report = replay(

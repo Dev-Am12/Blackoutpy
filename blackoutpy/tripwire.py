@@ -8,7 +8,11 @@ from blackoutpy.classification import MODULE_REFUSALS
 from blackoutpy.errors import UnsupportedCallError, raise_tool_error
 
 
-_REFUSAL_EVENTS = frozenset(("sqlite3.connect", "subprocess.Popen"))
+_REFUSAL_EVENTS = {
+    "sqlite3.connect": "sqlite3.connect",
+    "subprocess.Popen": "subprocess.Popen",
+    "mmap.__new__": "mmap.mmap",
+}
 _WATCHED_EVENTS = frozenset((
     "os.rename",
     "os.remove",
@@ -54,7 +58,8 @@ def _audit_hook(event, args):
     if not _ACTIVE or _EXEMPT > 0:
         return
     if event in _REFUSAL_EVENTS:
-        raise_tool_error(UnsupportedCallError(f"`{event}` {MODULE_REFUSALS[event]}"))
+        key = _REFUSAL_EVENTS[event]
+        raise_tool_error(UnsupportedCallError(f"`{key}` {MODULE_REFUSALS[key]}"))
     if event == "open":
         if not _is_write_open(args):
             return

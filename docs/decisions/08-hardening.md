@@ -134,3 +134,12 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
   - Matching only direct `exc is fault.injected_error`: rejected because M6.1 allows the injected `EIO` to escape, and wrapping it in an application exception still aborts the save without acknowledging.
   - Changing `report.make_replay_token` to emit `tears` below `MAX_REPLAY_CANDIDATES`: deferred because `S6` has multiple legal tear choices and `tests/test_replay.py` explicitly asserts that the `S6` torn token omits `tears`.
 - **Consequences:** Strict shrinking returns the true shortest failing prefix within the check cap, pruning no longer triggers spurious expansions from inode renumbering, and wrapped fsync `EIO` escapes reach a verdict. Item (a) (`tears` below the candidate cap) remains open pending direction on the `S6` replay token test.
+
+## D-89: Small input, output, timeout, and tripwire guards
+
+- **Decision:** Sanitize file and function names in `barriers._format_site`; emit a truncation line when redundant barrier pairs exceed `MAX_PAIRS`; check `--setup-file` sizes against `MAX_FILE_SIZE` and `MAX_TOTAL_WRITTEN` via `stat().st_size` before reading; reject equal `old` and `new` in `replay` with `EQUAL_OLD_NEW_MSG`; slice `determinism._sleep` into short real sleeps so `--timeout` interrupts sleeping savers cleanly; map audit event `mmap.__new__` to `MODULE_REFUSALS["mmap.mmap"]` in `tripwire.py`; and allow `"br"` and `"tr"` alongside `"r"`, `"rb"`, `"rt"` as read-only modes outside the virtual root.
+- **Context:** Hardening review identified seven small gaps across reporting, CLI validation, timeouts, the audit-hook tripwire, and read-only mode matching.
+- **Alternatives rejected:**
+  - Checking `isinstance(mode, str) and "r" in mode` for outside-root reads: rejected because it would accept invalid mode strings rather than Python's exact read-only modes.
+  - Relying on the watchdog hard-exit grace period for `time.sleep()`: rejected because slicing the sleep lets Python raise `TimeLimitError` cleanly without claiming the code caught the timeout.
+- **Consequences:** Each gap fails loudly or formats safely with zero change to `demo`, `corpus`, or the persistence model.
