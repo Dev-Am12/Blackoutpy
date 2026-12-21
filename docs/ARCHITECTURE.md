@@ -38,7 +38,7 @@ All modules are in `blackoutpy/` and use only the standard library ([D-01](decis
 | Front door | `cli.py` | `check`, `replay`, `demo` and `corpus` commands; exit codes 0, 1, 2 |
 | | `saver.py` | `check_saver()`: runs old and new saves, argument-order detection, sanity checks |
 | | `explore.py`, `checks.py` | Property exploration with pruning; built-in check factories |
-| | `report.py`, `replay.py` | Deterministic reports and `bp1.` replay tokens; token decoding and reproduction |
+| | `report.py`, `replay.py`, `jsonout.py` | Deterministic reports and `bp1.` replay tokens; reproduction; `--json` output |
 | | `barriers.py`, `faults.py`, `materialize.py` | `--barriers`, `--fsync-fail`, `--materialize` |
 | | `shrink.py`, `verdicts.py`, `errors.py` | Minimal failing world; verdict records; error classes |
 | Model core | `model.py`, `worlds.py` | Log validation and micro-operations; barriers and worlds |

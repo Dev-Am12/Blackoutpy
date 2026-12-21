@@ -53,3 +53,13 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
 - **Alternatives rejected:**
   - Running the suite to count tests: slow and recursive; counting `test*` methods with `ast` is enough.
 - **Consequences:** Adding a test or hostile case requires `gen_readme_tables.py --write`.
+
+## D-81: Machine-readable --json output for check and replay
+
+- **Decision:** Add `blackoutpy/jsonout.py` and a `--json` flag on `check` and `replay` that writes one sorted-key, ASCII JSON object with schema version `1` and one trailing newline on stdout (and the same content to `--out`). On errors (including argument-parsing errors), keep the existing stderr line and also write `{"error": ..., "exit_code": ..., "schema": 1}` to stdout. Leave non-`--json` output unchanged.
+- **Context:** CI jobs needed to read verdicts, failure details, and replay tokens without scraping prose reports.
+- **Alternatives rejected:**
+  - Changing the default output to JSON: rejected because human judges read the text report directly.
+  - Emitting JSON errors only on stderr: rejected because CI consumers parse stdout with a single schema regardless of exit status.
+  - Embedding JSON formatting directly inside `blackoutpy/cli.py`: rejected to keep CLI orchestration separate from serialization and avoid growing `cli.py`.
+- **Consequences:** CI consumers get a stable ASCII JSON contract across success, failure, and error paths, while human text output remains byte-identical.
