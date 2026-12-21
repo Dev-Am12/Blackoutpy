@@ -185,3 +185,4 @@ File: [`docs/decisions/08-hardening.md`](docs/decisions/08-hardening.md)
 | [D-82](docs/decisions/08-hardening.md#d-82-repeatable---setup-file-namepath-places-initial-files-under-data-before-saveold) | Repeatable `--setup-file NAME=PATH` for initial files |
 | [D-83](docs/decisions/08-hardening.md#d-83-emit-self-contained-unittest-regression-files-with---emit-test) | Emit self-contained unittest regression files with `--emit-test` |
 | [D-84](docs/decisions/08-hardening.md#d-84-share-the-documented-command-cache-in-claim_check-and-test-windows-shell-quoting-in-ci) | Share `claim_check` command cache and check Windows shell quoting in CI |
+| [D-85](docs/decisions/08-hardening.md#d-85-split-patchpy-and-clipy-under-500-lines-and-replace-private-vfsfakefds-accesses) | Split `patch.py`/`cli.py` under 500 lines and add public `Vfs`/`FakeFds` helpers |

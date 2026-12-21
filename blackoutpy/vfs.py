@@ -146,6 +146,18 @@ class Vfs:
         """Attach or clear a ReadTrap notified on read, size, lookup, and listdir."""
         self._read_trap = trap
 
+    def ensure_setup_dir(self, name):
+        """Add a durable empty top-level directory to setup without emitting a mkdir call."""
+        validate_path(name, allow_root=False, label="setup.dirs entry")
+        parent, entry_name = split_path(name)
+        if parent != "":
+            raise OpLogError(f"ensure_setup_dir requires a top-level directory, got {name!r}")
+        if (parent, entry_name) in self._entries:
+            return False
+        self._setup_dirs = self._setup_dirs + (name,)
+        self._entries[(parent, entry_name)] = ("dir", None)
+        return True
+
     def _check_call_cap(self):
         if len(self._calls) >= MAX_RECORDED_CALLS:
             raise_tool_error(VfsUnsupportedError(

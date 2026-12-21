@@ -1,6 +1,5 @@
 """Command-line interface for Blackoutpy: check, demo, and corpus."""
 
-import argparse
 import errno
 import hashlib
 import importlib
@@ -11,13 +10,12 @@ import os
 from pathlib import Path
 import sys
 
-from blackoutpy import emit
-from blackoutpy.enumerate import DEFAULT_SEED
+from blackoutpy import emit, jsonout
+from blackoutpy.cli_args import build_parser
 from blackoutpy.errors import EQUAL_OLD_NEW_MSG, BlackoutpyError, UsageError
 from blackoutpy.explore import explore
 from blackoutpy.faults import parse_fsync_fail
-from blackoutpy import jsonout
-from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, validate_timeout
+from blackoutpy.limits import validate_timeout
 from blackoutpy.replay import replay
 from blackoutpy.report import sanitize_text
 from blackoutpy.saver import check_saver, validate_setup_name
@@ -33,23 +31,6 @@ DEMO_HINT = (
     "Run it on your own save function: python -m blackoutpy check "
     "yourfile.py:save yourfile.py:load --old <json> --new <json>"
 )
-_POWERSHELL_SPLIT_HINT = (
-    "the shell may have split your JSON; on PowerShell use single quotes around it "
-    "(see JUDGES.md) or use --old-file and --new-file"
-)
-
-
-class _BlackoutpyParser(argparse.ArgumentParser):
-    """ArgumentParser converting parse errors into one-line UsageError messages."""
-
-    def error(self, message):
-        clean = " ".join(message.splitlines())
-        prefix = "unrecognized arguments:"
-        if clean.startswith(prefix):
-            leftovers = clean[len(prefix):].split()
-            if any("\\" in tok or tok.endswith("}") for tok in leftovers):
-                clean = f"{clean}; {_POWERSHELL_SPLIT_HINT}"
-        raise UsageError(clean)
 
 
 def _reconfigure_stdio():
@@ -417,135 +398,7 @@ def _cmd_corpus(gallery_path, golden_path):
     return 0 if matches == len(ids) else 1
 
 
-def _add_old_new_args(parser):
-    old_group = parser.add_mutually_exclusive_group(required=True)
-    old_group.add_argument("--old", default=None, metavar="JSON", help="Initial value as JSON.")
-    old_group.add_argument(
-        "--old-file", default=None, metavar="PATH", help="Read initial JSON value from a UTF-8 file."
-    )
-    new_group = parser.add_mutually_exclusive_group(required=True)
-    new_group.add_argument("--new", default=None, metavar="JSON", help="New value as JSON.")
-    new_group.add_argument(
-        "--new-file", default=None, metavar="PATH", help="Read new JSON value from a UTF-8 file."
-    )
-
-
-def _add_check_parser(sub):
-    p_check = sub.add_parser(
-        "check",
-        help="Check a save/load pair against simulated power cuts.",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=(
-            "Example:\n"
-            "  python -m blackoutpy check examples/gallery.py:s1_save load "
-            "--old '{\"k\": 1}' --new '{\"k\": 2}'\n"
-            "  python -m blackoutpy check examples/gallery.py:s1_save load "
-            "--old-file old.json --new-file new.json\n"
-        ),
-    )
-    p_check.add_argument("save", metavar="SAVE", help="FILE.py:function or module:function.")
-    p_check.add_argument("load", metavar="LOAD", help="FILE.py:function, module:function, or function.")
-    _add_old_new_args(p_check)
-    p_check.add_argument(
-        "--order", choices=("path,value", "value,path"), metavar="ORDER", default=None,
-        help="Parameter order: path,value or value,path.",
-    )
-    p_check.add_argument(
-        "--model", choices=("strict", "relaxed", "both"), default="both",
-        help="Persistence model to check (default: both).",
-    )
-    p_check.add_argument("--torn", action="store_true", help="Enable torn 512-byte sector writes.")
-    p_check.add_argument(
-        "--fsync-fail", default=None, metavar="N|each",
-        help="Inject EIO into file fsync call N (1-based) or each file fsync call in turn.",
-    )
-    p_check.add_argument(
-        "--barriers", action="store_true",
-        help="Rank recorded fsync, fdatasync, and directory fsync calls by removing each in turn.",
-    )
-    p_check.add_argument(
-        "--materialize", default=None, metavar="DIR",
-        help="Write each failing world's full disk tree and TIMELINE.txt under DIR.",
-    )
-    p_check.add_argument("--seed", type=int, default=DEFAULT_SEED, help="RNG seed for sampling.")
-    p_check.add_argument(
-        "--timeout", type=float, default=DEFAULT_WORKLOAD_TIMEOUT, metavar="SECONDS",
-        help="Wall-clock limit per workload run (checks get 4x; default: 30).",
-    )
-    p_check.add_argument(
-        "--setup-file", action="append", default=[], metavar="NAME=PATH",
-        help="Place PATH's bytes at data/NAME before save(old) runs (repeatable).",
-    )
-    p_check.add_argument(
-        "--emit-test", default=None, metavar="PATH",
-        help="Write a self-contained unittest regression file at PATH when a failure is found.",
-    )
-    p_check.add_argument("--json", action="store_true", help="Emit one JSON object on stdout.")
-    p_check.add_argument("--out", default=None, metavar="FILE", help="Also write the report to FILE.")
-
-
-def _add_replay_parser(sub):
-    p_replay = sub.add_parser(
-        "replay",
-        help="Reproduce a failing world from a bp1 replay token.",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=(
-            "Example:\n"
-            "  python -m blackoutpy replay <token> examples/gallery.py:s1_save load "
-            "--old '{\"k\": 1}' --new '{\"k\": 2}'\n"
-        ),
-    )
-    p_replay.add_argument("token", metavar="TOKEN", help="Replay token starting with bp1.")
-    p_replay.add_argument("save", metavar="SAVE", help="FILE.py:function or module:function.")
-    p_replay.add_argument("load", metavar="LOAD", help="FILE.py:function, module:function, or function.")
-    _add_old_new_args(p_replay)
-    p_replay.add_argument(
-        "--order", choices=("path,value", "value,path"), default=None,
-        help="Override detected save() parameter order.",
-    )
-    p_replay.add_argument(
-        "--timeout", type=float, default=DEFAULT_WORKLOAD_TIMEOUT, metavar="SECONDS",
-        help="Wall-clock limit per workload run (checks get 4x; default: 30).",
-    )
-    p_replay.add_argument(
-        "--setup-file", action="append", default=[], metavar="NAME=PATH",
-        help="Place PATH's bytes at data/NAME before save(old) runs (repeatable).",
-    )
-    p_replay.add_argument("--json", action="store_true", help="Emit one JSON object on stdout.")
-    p_replay.add_argument("--out", default=None, metavar="FILE", help="Also write the output to FILE.")
-
-
-def _add_demo_parser(sub):
-    sub.add_parser(
-        "demo",
-        help="Run the five gallery savers and show S1's failing timeline.",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Example:\n  python -m blackoutpy demo\n",
-    )
-
-
-def _add_corpus_parser(sub):
-    sub.add_parser(
-        "corpus",
-        help="Compare all golden gallery savers against tests/golden_verdicts.json.",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Example:\n  python -m blackoutpy corpus\n",
-    )
-
-
-def _build_parser():
-    parser = _BlackoutpyParser(
-        prog="python -m blackoutpy",
-        description="Check Python file-saving code across simulated power cuts.",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Example:\n  python -m blackoutpy demo\n",
-    )
-    sub = parser.add_subparsers(dest="command", parser_class=_BlackoutpyParser)
-    _add_check_parser(sub)
-    _add_replay_parser(sub)
-    _add_demo_parser(sub)
-    _add_corpus_parser(sub)
-    return parser
+_build_parser = build_parser
 
 
 def _is_broken_pipe(exc):

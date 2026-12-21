@@ -93,3 +93,12 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
   - Adding a new CI matrix cell for Windows shell quoting: rejected because the README stats table counts matrix cells and one step on existing Windows cells covers both PowerShell 5.1 and `cmd`.
   - Removing known-bad controls to save time: rejected because every control must remain executable and capable of failing.
 - **Consequences:** Each documented command runs at most once per test-suite process while every known-bad control remains active. The GitHub Actions YAML step itself can only be verified on GitHub.
+
+## D-85: Split patch.py and cli.py under 500 lines and replace private Vfs/FakeFds accesses
+
+- **Decision:** Move refusal stubs, `ENOSYS`/`ENOTSUP` fallbacks, module refusals, `shutil.copy2` fallback, and default-deny scanning from `blackoutpy/patch.py` into `blackoutpy/patch_stubs.py` (re-exporting `_enosys` and `_listxattr_enotsup` for existing tests). Move `BlackoutpyParser` and the argument-parser builders from `blackoutpy/cli.py` into `blackoutpy/cli_args.py`. Add `Vfs.ensure_setup_dir()`, `FakeFds.check_open()`, and `FakeFds.stat_info()` so `tempdir.py` and `readcalls.py` stop accessing private fields directly. Extend `tests/test_code_shape.py` to check the new modules and enforce the 500-line ceiling on all four split modules.
+- **Context:** `patch.py` and `cli.py` had grown past the 500-line guideline, and `tempdir.py` / `readcalls.py` relied on private attributes with `noqa` suppressions.
+- **Alternatives rejected:**
+  - Leaving `patch.py` and `cli.py` intact and raising the size guideline: rejected because splitting cohesive responsibilities keeps both modules easy to audit without changing behaviour.
+  - Editing `tests/test_shutil_modules.py` to import from `patch_stubs`: rejected to stay strictly within the allowed file list and keep internal test imports compatible.
+- **Consequences:** All four split modules stay at or below 500 lines, replacement installation order and CLI output remain byte-identical, and `tempdir.py` / `readcalls.py` use only public `Vfs` and `FakeFds` methods.
