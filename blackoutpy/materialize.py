@@ -5,6 +5,7 @@ import os
 
 from blackoutpy.errors import UsageError
 from blackoutpy.model import dir_exists
+from blackoutpy.report import sanitize_text
 from blackoutpy.worlds import apply_world
 
 
@@ -95,6 +96,6 @@ def materialize_report(target_dir, report):
         raise
     except OSError as exc:
         raise UsageError(
-            f"materialize: could not write to {target}: {exc.strerror or exc}"
+            f"materialize: could not write to {sanitize_text(target)}: {sanitize_text(exc.strerror or exc)}"
         ) from None
     return True

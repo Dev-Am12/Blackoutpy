@@ -1,6 +1,7 @@
 """Command-line interface for Blackoutpy: check, demo, and corpus."""
 
 import argparse
+import errno
 import hashlib
 import importlib
 import importlib.util
@@ -16,6 +17,7 @@ from blackoutpy.explore import explore
 from blackoutpy.faults import parse_fsync_fail
 from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, validate_timeout
 from blackoutpy.replay import replay
+from blackoutpy.report import sanitize_text
 from blackoutpy.saver import check_saver
 
 
@@ -487,11 +489,28 @@ def _build_parser():
 
     sub.add_parser(
         "corpus",
-        help="Compare the five gallery savers against tests/golden_verdicts.json.",
+        help="Compare all golden gallery savers against tests/golden_verdicts.json.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="Example:\n  python -m blackoutpy corpus\n",
     )
     return parser
+
+
+def _is_broken_pipe(exc):
+    if isinstance(exc, BrokenPipeError):
+        return True
+    return os.name == "nt" and isinstance(exc, OSError) and exc.errno == errno.EINVAL
+
+
+def _silence_broken_pipe():
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, sys.stdout.fileno())
+        finally:
+            os.close(devnull)
+    except Exception:
+        pass
 
 
 def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
@@ -508,20 +527,32 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
     try:
         args = parser.parse_args(raw_args)
         if args.command == "check":
-            return _cmd_check(args)
-        if args.command == "replay":
-            return _cmd_replay(args)
-        if args.command == "demo":
-            return _demo_runner() if _demo_runner is not None else _cmd_demo(gal_path)
-        if args.command == "corpus":
-            return _cmd_corpus(gal_path, gold_path)
-        parser.print_usage(sys.stderr)
-        return 2
+            rc = _cmd_check(args)
+        elif args.command == "replay":
+            rc = _cmd_replay(args)
+        elif args.command == "demo":
+            rc = _demo_runner() if _demo_runner is not None else _cmd_demo(gal_path)
+        elif args.command == "corpus":
+            rc = _cmd_corpus(gal_path, gold_path)
+        else:
+            parser.print_usage(sys.stderr)
+            return 2
+        sys.stdout.flush()
+        return rc
+    except KeyboardInterrupt:
+        sys.stderr.write("blackoutpy: interrupted\n")
+        return 130
+    except BrokenPipeError:
+        _silence_broken_pipe()
+        return 0
     except BlackoutpyError as exc:
-        sys.stderr.write(f"blackoutpy: error: {exc}\n")
+        sys.stderr.write(f"blackoutpy: error: {sanitize_text(exc)}\n")
         return exc.exit_code
     except Exception as exc:
+        if _is_broken_pipe(exc):
+            _silence_broken_pipe()
+            return 0
         if os.environ.get("BLACKOUTPY_DEBUG") == "1":
             raise
-        sys.stderr.write(f"blackoutpy: internal error: {type(exc).__name__}: {exc}\n")
+        sys.stderr.write(f"blackoutpy: internal error: {type(exc).__name__}: {sanitize_text(exc)}\n")
         return 2

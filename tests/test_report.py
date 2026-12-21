@@ -248,6 +248,56 @@ class ReportTests(unittest.TestCase):
         rep_d = build_saver_report("unlink_both", "root", "path,value", "default", "load", b"A", exp_d)
         self.assertEqual(rep_d.failing_details["ATOMICITY"]["cause"], CAUSE_D)
 
+    def test_H_control_chars_and_bidi_escaped_and_no_forged_line(self):
+        """A: loader raising ANSI/CR/LF/bidi escapes them; no forged ATOMICITY SAFE line."""
+        def _evil_load(_path):
+            raise ValueError("x\x1b[2J\r\u202e\nATOMICITY   SAFE")
+
+        # Build via explore_properties so _sanity_load does not reject before report rendering.
+        from blackoutpy.explore import explore_properties
+        from blackoutpy.report import build_saver_report
+        from blackoutpy.session import run_recorded
+
+        rec = run_recorded(
+            lambda r: gallery.s1_save(os.path.join(r, "data", "state.json"), {"k": 2}),
+            dirs=("data",),
+            files={"data/state.json": b'{"k": 1}'},
+        )
+        exp = explore_properties(
+            rec,
+            {"ATOMICITY": lambda p, _a: (_evil_load(p)), "DURABILITY": lambda _r, _a: True},
+            model="strict",
+            torn=False,
+        )
+        rep = build_saver_report("s1_save", "path, value", "path,value", "detected", "evil_load", {"k": 1}, exp)
+        for ch in rep.text:
+            self.assertTrue(ch == "\n" or 32 <= ord(ch) <= 126, msg=f"bad char {ch!r} in report")
+        for ln in rep.text.splitlines():
+            self.assertFalse(ln.startswith("ATOMICITY   SAFE"), msg=f"forged line: {ln!r}")
+        self.assertIn(r"\x1b", rep.text)
+        self.assertIn(r"\r", rep.text)
+        self.assertIn(r"\u202e", rep.text)
+        self.assertIn(r"\n", rep.text)
+
+    def test_I_large_old_value_shortened_in_scenario_line(self):
+        """B: 200,000-character old value keeps every report line <= 400 characters."""
+        big_old = "a" * 200_000
+        rep = check_saver(gallery.s5_save, gallery.load, big_old, "b")
+        longest = max(len(ln) for ln in rep.text.splitlines())
+        self.assertLessEqual(longest, 400, msg=f"longest line was {longest} chars")
+
+    def test_J_format_search_line_collapses_consecutive_runs(self):
+        """F: sampled crash points [1,2,3,5,7,8] render as '1-3, 5, 7, 8'."""
+        from types import SimpleNamespace
+        from blackoutpy.report import _format_search_line
+
+        fake = SimpleNamespace(
+            log=SimpleNamespace(calls=[{}] * 10),
+            sampled_info=[("ATOMICITY", k, 1, 2) for k in (1, 2, 3, 5, 7, 8)],
+        )
+        text = _format_search_line(fake)
+        self.assertIn("crash points 1-3, 5, 7, 8:", text)
+
 
 if __name__ == "__main__":
     unittest.main()

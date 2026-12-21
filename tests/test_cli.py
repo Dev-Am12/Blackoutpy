@@ -392,6 +392,62 @@ class CliTests(unittest.TestCase):
         self.assertIn(expected, err)
         self.assertNotIn("Traceback", err)
 
+    def test_I_broken_pipe_exits_quietly_on_closed_stdout(self):
+        """C: real BrokenPipeError after closing stdout leaves stderr empty and exits 0."""
+        script = (
+            "import sys\n"
+            "from blackoutpy import cli\n"
+            "def _big_demo():\n"
+            "    sys.stdout.write('line1\\n')\n"
+            "    sys.stdout.flush()\n"
+            "    sys.stdin.read(1)\n"
+            "    sys.stdout.write('x' * 65536 + '\\n')\n"
+            "    sys.stdout.flush()\n"
+            "    return 0\n"
+            "raise SystemExit(cli.main(['demo'], _demo_runner=_big_demo))\n"
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-c", script],
+            cwd=str(REPO_ROOT),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        first = proc.stdout.readline()
+        self.assertEqual(first.strip(), b"line1")
+        proc.stdout.close()
+        proc.stdin.close()
+        stderr = proc.stderr.read()
+        proc.stderr.close()
+        rc = proc.wait(timeout=20)
+        self.assertEqual(stderr, b"", msg=_decode(stderr))
+        self.assertEqual(rc, 0)
+
+    def test_J_keyboard_interrupt_returns_130_with_message(self):
+        """D: KeyboardInterrupt prints 'blackoutpy: interrupted' and returns 130."""
+        from blackoutpy import cli
+
+        def _interrupt():
+            raise KeyboardInterrupt()
+
+        err_buf = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err_buf):
+            rc = cli.main(["demo"], _demo_runner=_interrupt)
+        self.assertEqual(rc, 130)
+        self.assertEqual(err_buf.getvalue(), "blackoutpy: interrupted\n")
+
+    def test_K_corpus_help_has_no_five(self):
+        """E: corpus --help does not contain 'five' (demo --help still does)."""
+        p_corpus = _run_cli("corpus", "--help")
+        self.assertEqual(p_corpus.returncode, 0)
+        self.assertNotIn("five", _decode(p_corpus.stdout).lower())
+        p_main = _run_cli("--help")
+        self.assertEqual(p_main.returncode, 0)
+        corpus_line = next(ln for ln in _decode(p_main.stdout).splitlines() if ln.strip().startswith("corpus"))
+        self.assertNotIn("five", corpus_line.lower())
+        demo_line = next(ln for ln in _decode(p_main.stdout).splitlines() if ln.strip().startswith("demo"))
+        self.assertIn("five", demo_line.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

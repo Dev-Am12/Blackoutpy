@@ -48,6 +48,31 @@ class Report:
         return self.text
 
 
+_CONTROL_ESCAPES = {
+    "\n": r"\n",
+    "\r": r"\r",
+    "\t": r"\t",
+}
+
+
+def sanitize_text(text):
+    """Escape every character outside printable ASCII (32..126); keep backslashes single."""
+    out = []
+    for ch in str(text):
+        code = ord(ch)
+        if 32 <= code <= 126:
+            out.append(ch)
+        elif ch in _CONTROL_ESCAPES:
+            out.append(_CONTROL_ESCAPES[ch])
+        elif code <= 0xFF:
+            out.append(f"\\x{code:02x}")
+        elif code <= 0xFFFF:
+            out.append(f"\\u{code:04x}")
+        else:
+            out.append(f"\\U{code:08x}")
+    return "".join(out)
+
+
 def shorten(text, limit=140):
     """Shorten text to at most limit characters using '...' when truncated."""
     if len(text) <= limit:
@@ -82,23 +107,23 @@ def _inode_paths_per_call(log):
 def _format_step(call, inode_paths):
     kind = call["call"]
     if kind in ("create", "mkdir", "unlink", "rmdir"):
-        return f"{kind} {call['path']}"
+        return f"{kind} {sanitize_text(call['path'])}"
     if kind == "rename":
-        return f"rename {call['src']} -> {call['dst']}"
+        return f"rename {sanitize_text(call['src'])} -> {sanitize_text(call['dst'])}"
     if kind == "write":
         nbytes = len(bytes.fromhex(call["data"]["hex"]))
-        path = inode_paths.get(call["inode"], f"inode {call['inode']}")
+        path = sanitize_text(inode_paths.get(call["inode"], f"inode {call['inode']}"))
         return f"write {nbytes} bytes at offset {call['offset']} of {path}"
     if kind == "truncate":
-        path = inode_paths.get(call["inode"], f"inode {call['inode']}")
+        path = sanitize_text(inode_paths.get(call["inode"], f"inode {call['inode']}"))
         return f"truncate {path} to {call['size']} bytes"
     if kind in ("fsync", "fdatasync"):
-        path = inode_paths.get(call["inode"], f"inode {call['inode']}")
+        path = sanitize_text(inode_paths.get(call["inode"], f"inode {call['inode']}"))
         return f"{kind} {path}"
     if kind == "fsyncdir":
-        dpath = call["path"] if call["path"] else "."
+        dpath = sanitize_text(call["path"]) if call["path"] else "."
         return f"fsync directory {dpath}"
-    return f"acknowledge {call['token']}"
+    return f"acknowledge {sanitize_text(call['token'])}"
 
 
 def _format_lost(log, k, world, snapshots):
@@ -204,6 +229,26 @@ def make_replay_token(oplog_dict, k, model_name, torn, world, seed, *, fsync_fai
     return f"bp1.{encoded}"
 
 
+def _collapse_runs(nums):
+    """Collapse sorted integers into comma-separated text; runs of >= 3 become a-b."""
+    if not nums:
+        return ""
+    parts = []
+    start = end = nums[0]
+    for num in nums[1:]:
+        if num == end + 1:
+            end = num
+        else:
+            parts.append(
+                f"{start}-{end}" if end - start >= 2 else (f"{start}, {end}" if end > start else str(start))
+            )
+            start = end = num
+    parts.append(
+        f"{start}-{end}" if end - start >= 2 else (f"{start}, {end}" if end > start else str(start))
+    )
+    return ", ".join(parts)
+
+
 def _format_search_line(result):
     total_cps = len(result.log.calls) + 1
     if not result.sampled_info:
@@ -211,8 +256,7 @@ def _format_search_line(result):
     cps = sorted({k for _, k, _, _ in result.sampled_info})
     checked = sum(c for _, _, c, _ in result.sampled_info)
     total = sum(t for _, _, _, t in result.sampled_info)
-    cp_list = ", ".join(str(k) for k in cps)
-    return f"sampled at crash points {cp_list}: {checked} of {total} worlds"
+    return f"sampled at crash points {_collapse_runs(cps)}: {checked} of {total} worlds"
 
 
 def format_failure_block(
@@ -241,7 +285,7 @@ def format_failure_block(
         lines.append(f"   {idx + 1}. {_format_step(log.calls[idx], snaps[idx])}")
     lines.append("   ---------- POWER CUT HERE ----------")
     lines.append(f"   lost:      {_format_lost(log, k, world, snaps)}")
-    recovered = shorten(violation_message)
+    recovered = shorten(sanitize_text(violation_message))
     lines.append(f"   recovered: {recovered}")
     cause = _select_cause(prop_name, log, k, world)
     lines.append(f"   cause:     {cause}")
@@ -309,12 +353,15 @@ def build_saver_report(
     """Render a deterministic ASCII report for check_saver()."""
     models_text = "strict, relaxed" if result.model == "both" else result.model
     torn_text = "on" if result.torn else "off"
-    old_repr = ascii(old_val)
+    safe_save = sanitize_text(save_name)
+    safe_params = sanitize_text(params_text)
+    safe_loader = sanitize_text(loader_name)
+    old_repr = shorten(sanitize_text(ascii(old_val)))
     lines = [
         "Blackoutpy power-cut report",
-        f"saver:      {save_name}({params_text})   argument order: {order} ({order_source})",
-        f"loader:     {loader_name}(path)",
-        f"scenario:   the file holds {old_repr}; {save_name}(new) runs; then the program reports success",
+        f"saver:      {safe_save}({safe_params})   argument order: {order} ({order_source})",
+        f"loader:     {safe_loader}(path)",
+        f"scenario:   the file holds {old_repr}; {safe_save}(new) runs; then the program reports success",
     ]
     if setup_retry:
         lines.append(
@@ -331,7 +378,7 @@ def build_saver_report(
     )
     if result.recorded.accepted:
         items = ", ".join(
-            f"{name} x{count}" for name, count in sorted(result.recorded.accepted.items())
+            f"{sanitize_text(name)} x{count}" for name, count in sorted(result.recorded.accepted.items())
         )
         lines.append(f"accepted:   {items} (run, not modelled)")
     if not result.torn:
@@ -343,13 +390,13 @@ def build_saver_report(
                 "rerun with --torn to test torn writes"
             )
     if result.expanded_observes:
-        names = ", ".join(sorted(result.expanded_observes))
+        names = ", ".join(sanitize_text(n) for n in sorted(result.expanded_observes))
         lines.append(f"observation: expanded to include {names}")
     lines.append(f"search:     {_format_search_line(result)}")
     if fsync_info is not None and fsync_info["mode"] == "each":
         lines.append(f"fsync-fail:  each of {fsync_info['total']} file fsync calls fails once, in turn")
         for call_idx, rel_path, atom_text, dur_text in fsync_info["rows"]:
-            lines.append(f"  call {call_idx} ({rel_path}): ATOMICITY {atom_text}, DURABILITY {dur_text}")
+            lines.append(f"  call {call_idx} ({sanitize_text(rel_path)}): ATOMICITY {atom_text}, DURABILITY {dur_text}")
     lines.extend([
         "",
         f"ATOMICITY   {result.verdicts['ATOMICITY'].text}",
