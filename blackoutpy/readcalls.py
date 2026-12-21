@@ -286,10 +286,33 @@ def _make_makedirs_fn(vfs, root, map_path):
     return _makedirs
 
 
-def _make_predicate_fn(vfs, root, map_path, orig_fn, check):
+def _lookup_fd_quiet(fds, fd):
+    try:
+        is_dir, inode = fds.stat_info(fd)
+    except OSError:
+        return None
+    return ("dir" if is_dir else "file", inode)
+
+
+def _real_fd_entry(orig_fstat, fd):
+    try:
+        st = orig_fstat(fd)
+    except OSError:
+        return None
+    if stat.S_ISDIR(st.st_mode):
+        return ("dir", st.st_ino)
+    if stat.S_ISREG(st.st_mode):
+        return ("file", st.st_ino)
+    return ("other", st.st_ino)
+
+
+def _make_predicate_fn(vfs, fds, root, map_path, orig_fn, orig_fstat, check):
     def _pred(path):
         if _is_int_fd(path):
-            return orig_fn(path)
+            if fds.is_fake(path):
+                return check(_lookup_fd_quiet(fds, path))
+            # Use orig_fstat so genericpath.exists/isfile/isdir do not hit patched os.stat(fd).
+            return check(_real_fd_entry(orig_fstat, path))
         rel = map_path(path, root)
         if rel is None:
             return orig_fn(path)
@@ -298,10 +321,13 @@ def _make_predicate_fn(vfs, root, map_path, orig_fn, check):
     return _pred
 
 
-def _make_getsize_fn(vfs, root, map_path, orig_fn):
+def _make_getsize_fn(vfs, fds, root, map_path, orig_fn, orig_fstat):
     def _getsize(path):
         if _is_int_fd(path):
-            return orig_fn(path)
+            if fds.is_fake(path):
+                is_dir, inode = fds.stat_info(path)
+                return 0 if is_dir else vfs.size(inode)
+            return orig_fstat(path).st_size
         rel = map_path(path, root)
         if rel is None:
             return orig_fn(path)
@@ -313,32 +339,33 @@ def _make_getsize_fn(vfs, root, map_path, orig_fn):
 
 def build_read_replacements(vfs, fds, root, orig, map_path):
     """Build replacements for modelled read-only observation calls and os.makedirs."""
+    orig_fstat = orig["os.fstat"]
     return {
         "os.stat": _make_stat_fn(
             "os.stat", vfs, root, map_path, orig["os.stat"], accept_follow_symlinks=True
         ),
         "os.lstat": _make_stat_fn("os.lstat", vfs, root, map_path, orig["os.lstat"]),
-        "os.fstat": _make_fstat_fn(vfs, fds, orig["os.fstat"]),
+        "os.fstat": _make_fstat_fn(vfs, fds, orig_fstat),
         "os.listdir": _make_listdir_fn(vfs, root, map_path, orig["os.listdir"]),
         "os.scandir": _make_scandir_fn(vfs, root, map_path, orig["os.scandir"]),
         "os.access": _make_access_fn(vfs, root, map_path, orig["os.access"]),
         "os.makedirs": _make_makedirs_fn(vfs, root, map_path),
         "os.path.exists": _make_predicate_fn(
-            vfs, root, map_path, orig["os.path.exists"], lambda e: e is not None
+            vfs, fds, root, map_path, orig["os.path.exists"], orig_fstat, lambda e: e is not None
         ),
         "os.path.lexists": _make_predicate_fn(
-            vfs, root, map_path, orig["os.path.lexists"], lambda e: e is not None
+            vfs, fds, root, map_path, orig["os.path.lexists"], orig_fstat, lambda e: e is not None
         ),
         "os.path.isfile": _make_predicate_fn(
-            vfs, root, map_path, orig["os.path.isfile"], lambda e: e is not None and e[0] == "file"
+            vfs, fds, root, map_path, orig["os.path.isfile"], orig_fstat, lambda e: e is not None and e[0] == "file"
         ),
         "os.path.isdir": _make_predicate_fn(
-            vfs, root, map_path, orig["os.path.isdir"], lambda e: e is not None and e[0] == "dir"
+            vfs, fds, root, map_path, orig["os.path.isdir"], orig_fstat, lambda e: e is not None and e[0] == "dir"
         ),
         "os.path.islink": _make_predicate_fn(
-            vfs, root, map_path, orig["os.path.islink"], lambda _e: False
+            vfs, fds, root, map_path, orig["os.path.islink"], orig_fstat, lambda _e: False
         ),
-        "os.path.getsize": _make_getsize_fn(vfs, root, map_path, orig["os.path.getsize"]),
+        "os.path.getsize": _make_getsize_fn(vfs, fds, root, map_path, orig["os.path.getsize"], orig_fstat),
     }
 
 

@@ -196,17 +196,16 @@ def _write_json_stdout(text):
 
 
 def _write_report_output(report, args):
-    if args.json:
-        output = jsonout.format_report(report)
-        _write_json_stdout(output)
-    else:
-        output = report.text
-        sys.stdout.write(output)
+    output = jsonout.format_report(report) if args.json else report.text
     if args.out is not None:
         try:
             Path(args.out).write_text(output, encoding="utf-8", newline="\n")
         except OSError as exc:
             raise UsageError(f"could not write --out file {args.out!r}: {exc.strerror}") from None
+    if args.json:
+        _write_json_stdout(output)
+    else:
+        sys.stdout.write(output)
     return report.exit_code
 
 

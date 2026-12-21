@@ -142,7 +142,7 @@ def _shrink_strict(k, units, by_id, budget):
         if budget.test(cand):
             best_tear = None
         elif budget.hit_cap:
-            return None
+            return _make(best_count, best_tear)
         else:
             for j in free_units[best_count].tear_points:
                 if j >= best_tear:
@@ -151,16 +151,17 @@ def _shrink_strict(k, units, by_id, budget):
                     best_tear = j
                     break
                 if budget.hit_cap:
-                    return None
+                    return _make(best_count, best_tear)
 
-    # Scan upward for the true shortest failing prefix; failure may not be monotonic.
-    if best_tear is None and best_count > 0:
+    # Scan upward for the true shortest failing untorn prefix (even if a tear could not drop).
+    if best_count > 0:
         for count in range(best_count):
             if budget.test(_make(count, None)):
                 best_count = count
+                best_tear = None
                 break
             if budget.hit_cap:
-                return None
+                return _make(best_count, best_tear)
 
     return _make(best_count, best_tear)
 
@@ -184,7 +185,7 @@ def _shrink_relaxed(k, units, by_id, budget):
             if budget.test(_build_from_specs(k, forced_ops, [])):
                 chosen = []
             elif budget.hit_cap:
-                return None
+                return _build_from_specs(k, forced_ops, chosen)
             break
         n = min(n, len(chosen))
         reduced = False
@@ -196,7 +197,7 @@ def _shrink_relaxed(k, units, by_id, budget):
                 reduced = True
                 break
             if budget.hit_cap:
-                return None
+                return _build_from_specs(k, forced_ops, chosen)
         if not reduced:
             if n >= len(chosen):
                 break
@@ -216,7 +217,7 @@ def _shrink_relaxed(k, units, by_id, budget):
                     chosen = trial
                     break
                 if budget.hit_cap:
-                    return None
+                    return _build_from_specs(k, forced_ops, chosen)
 
     return _build_from_specs(k, forced_ops, chosen)
 
@@ -232,6 +233,8 @@ def shrink_world(log, k, world, model, torn, still_fails, *, max_checks=DEFAULT_
         shrunk = _shrink_strict(k, units, by_id, budget)
     else:
         shrunk = _shrink_relaxed(k, units, by_id, budget)
-    if budget.hit_cap or shrunk is None:
-        return ShrinkResult(world=world, checks=budget.checks, hit_cap=True)
+    if budget.hit_cap:
+        return ShrinkResult(
+            world=world if shrunk is None else shrunk, checks=budget.checks, hit_cap=True
+        )
     return ShrinkResult(world=shrunk, checks=budget.checks, hit_cap=False)

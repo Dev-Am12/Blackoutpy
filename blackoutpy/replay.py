@@ -8,7 +8,7 @@ import math
 import os
 import platform
 
-from blackoutpy.errors import UsageError
+from blackoutpy.errors import EQUAL_OLD_NEW_MSG, UsageError
 from blackoutpy.explore import _wrap_checker, build_full_observes
 from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, time_limit, validate_timeout
 from blackoutpy.model import load_oplog
@@ -251,6 +251,8 @@ def replay_recorded(token, recorded, properties, *, funcs=(), timeout=DEFAULT_WO
 
 def replay(token, save, load, old, new, order=None, *, timeout=DEFAULT_WORKLOAD_TIMEOUT, setup_files=None):
     """Replay a bp1 token against save/load using the token's seed and return a Report."""
+    if old == new:
+        raise UsageError(EQUAL_OLD_NEW_MSG)
     normalize_setup_files(setup_files)
     data = decode_replay_token(token)
     workload_timeout = None if timeout is None else validate_timeout(timeout)

@@ -190,3 +190,4 @@ File: [`docs/decisions/08-hardening.md`](docs/decisions/08-hardening.md)
 | [D-87](docs/decisions/08-hardening.md#d-87-an-emitted-test-must-run-wherever-the-check-ran) | An emitted test carries setup files and is refused early across drives |
 | [D-88](docs/decisions/08-hardening.md#d-88-fix-strict-shrink-monotonicity-readtrap-inode-mismatch-and-wrapped-fsync-eio) | Fix strict shrink scan, ReadTrap inode mismatch, and wrapped fsync EIO |
 | [D-89](docs/decisions/08-hardening.md#d-89-small-input-output-timeout-and-tripwire-guards) | Small guards for barriers, setup-file caps, replay, sleep timeout, mmap, and read modes |
+| [D-90](docs/decisions/08-hardening.md#d-90-always-emit-tears-for-torn-replay-worlds-and-preserve-best-shrink-result-at-cap) | Emit `tears` on torn worlds, keep best shrink at cap, and answer `os.path.*` for virtual fds |

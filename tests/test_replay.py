@@ -330,7 +330,7 @@ class ReplayTests(unittest.TestCase):
         self.assertIn(f"replay:     reproduced token {tok[:20]}...", replayed.text)
 
     def test_I_invalid_tears_shapes_rejected_and_s6_twin_unchanged(self):
-        """Invalid 'tears' shapes exit 2 cleanly naming 'tears'; S6 torn token has no 'tears'."""
+        """Invalid 'tears' shapes exit 2 cleanly naming 'tears'; torn S6 token carries 'tears'."""
         rep = check_saver(gallery.s1_save, gallery.load, {"k": 1}, {"k": 2}, torn=True)
         good_tok = _extract_tokens(rep.text)[0]
         base = decode_replay_token(good_tok)
@@ -342,7 +342,7 @@ class ReplayTests(unittest.TestCase):
 
         rep_s6 = build_saver_report("s6_save", "root", "path,value", "default", "read_log6", b"", exp_s6)
         tok_s6 = _extract_tokens(rep_s6.text)[0]
-        self.assertNotIn("tears", decode_replay_token(tok_s6))
+        self.assertIn("tears", decode_replay_token(tok_s6))
 
         w_id = base["world"][0] if base["world"] else 0
         bad_cases = [

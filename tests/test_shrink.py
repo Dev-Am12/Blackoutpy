@@ -174,7 +174,7 @@ class ShrinkTests(unittest.TestCase):
         self.assertFalse(res.hit_cap)
 
     def test_E_cap_returns_unshrunk_world_and_report_prints_note(self):
-        """Hitting max_checks returns the unshrunk world, sets hit_cap, and prints note in report."""
+        """Hitting max_checks returns the smallest failing world confirmed so far and prints note."""
         raw = {
             "setup": {"dirs": ["d"], "files": {"d/f": {"hex": "4141"}}},
             "calls": [
@@ -190,7 +190,7 @@ class ShrinkTests(unittest.TestCase):
         inp = World(crash_point=k, choices=tuple((u.ops[0], None) for u in units))
         res = shrink_world(log, k, inp, "relaxed", False, lambda _w: True, max_checks=1)
         self.assertTrue(res.hit_cap)
-        self.assertEqual(res.world, inp)
+        self.assertLess(len(res.world.choices), len(inp.choices))
         self.assertEqual(DEFAULT_SHRINK_CAP, 2000)
 
         # Verify report prints "shrink: stopped at <cap> checks" when explore_properties hits cap.
@@ -235,7 +235,7 @@ class ShrinkTests(unittest.TestCase):
         )
         self.assertTrue(exp_k5.verdicts["ATOMICITY"].shrink_hit_cap)
         rep = build_saver_report("f", "p, v", "path,value", "detected", "load", b"AA", exp_k5)
-        self.assertIn("shrink: stopped at 1 checks", rep.text)
+        self.assertIn("shrink: stopped at 1 checks (smallest failing world confirmed so far)", rep.text)
 
 
 if __name__ == "__main__":
