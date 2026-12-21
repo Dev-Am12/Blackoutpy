@@ -334,6 +334,61 @@ class PatchTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 fake_fds.fsync(real_fh)
 
+    def test_install_replacement_keys_match_expected_set(self):
+        """patch.install replaces the exact expected set of names for this platform."""
+        from blackoutpy import classification, determinism, fds as fds_mod, patch as patch_mod
+        import sys
+
+        vfs = Vfs()
+        fds = fds_mod.FakeFds(vfs)
+        det = determinism.install(seed=0)
+        try:
+            saved = patch_mod.install(
+                vfs, fds, root=VIRTUAL_ROOT, accepted={}, urandom_fn=det.urandom, getpid_fn=det.getpid
+            )
+            installed = set(saved.keys())
+        finally:
+            patch_mod.restore(saved)
+            determinism.restore(det)
+
+        expected = {name for name in PATCHED_NAMES if patch_mod._exists_attr(name)}
+        for name in (
+            "os.chmod", "os.fchmod", "os.utime", "os.umask", "fcntl.flock", "fcntl.lockf",
+            "os.urandom", "os.getpid",
+        ):
+            if patch_mod._exists_attr(name):
+                expected.add(name)
+        for name in ("os.sendfile", "os.copy_file_range", "os.listxattr", "os.chflags", "os.lchflags", "posix._fcopyfile"):
+            if patch_mod._exists_attr(name):
+                expected.add(name)
+        expected.update(patch_mod._REFUSED_STUBS.keys())
+        for mod_name in patch_mod._DEFAULT_DENY_MODULES:
+            mod_dict = vars(patch_mod._BASE_MODULES[mod_name])
+            for attr, val in mod_dict.items():
+                if attr.startswith("_") or not callable(val):
+                    continue
+                entry = classification.classify(mod_name, attr)
+                if entry is None or entry[0] == classification.CLASS_REFUSED:
+                    expected.add(f"{mod_name}.{attr}")
+        for dotted, os_key in patch_mod._MIRROR_STATIC:
+            if os_key in expected:
+                expected.add(dotted)
+        winapi = sys.modules.get("_winapi")
+        if winapi is not None and "shutil" in sys.modules and hasattr(winapi, "CopyFile2"):
+            expected.add("shutil.copy2")
+        for dotted in classification.MODULE_REFUSALS:
+            parts = dotted.split(".")
+            obj = sys.modules.get(parts[0])
+            if obj is None:
+                continue
+            for part in parts[1:-1]:
+                obj = getattr(obj, part, None)
+                if obj is None:
+                    break
+            if obj is not None and hasattr(obj, parts[-1]):
+                expected.add(dotted)
+        self.assertEqual(sorted(installed), sorted(expected))
+
 
 if __name__ == "__main__":
     unittest.main()

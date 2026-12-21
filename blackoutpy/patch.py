@@ -336,63 +336,31 @@ for _dotted, _detail in REFUSED.items():
         _REFUSED_STUBS[_dotted] = _make_refused(_dotted, _detail)
 
 
-def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_fn=None):
+def _make_open_replacements(fds, root, orig):
     def _open_impl(
-        file,
-        mode="r",
-        buffering=-1,
-        encoding=None,
-        errors=None,
-        newline=None,
-        closefd=True,
-        opener=None,
+        file, mode="r", buffering=-1, encoding=None, errors=None, newline=None, closefd=True, opener=None
     ):
         if isinstance(file, int) and not isinstance(file, bool):
             if fds.is_fake(file):
-                return open_virtual(
-                    fds, file, mode, buffering, encoding, errors, newline, closefd, opener
-                )
-            return orig["builtins.open"](
-                file, mode, buffering, encoding, errors, newline, closefd, opener
-            )
+                return open_virtual(fds, file, mode, buffering, encoding, errors, newline, closefd, opener)
+            return orig["builtins.open"](file, mode, buffering, encoding, errors, newline, closefd, opener)
         rel = map_path(file, root)
         if rel is not None:
             return open_virtual(
-                fds,
-                file,
-                mode=mode,
-                buffering=buffering,
-                encoding=encoding,
-                errors=errors,
-                newline=newline,
-                closefd=closefd,
-                opener=opener,
-                resolve=lambda p: map_path(p, root),
+                fds, file, mode=mode, buffering=buffering, encoding=encoding, errors=errors,
+                newline=newline, closefd=closefd, opener=opener, resolve=lambda p: map_path(p, root),
             )
         if mode in ("r", "rb", "rt") and opener is None:
-            return orig["builtins.open"](
-                file, mode, buffering, encoding, errors, newline, closefd, opener
-            )
+            return orig["builtins.open"](file, mode, buffering, encoding, errors, newline, closefd, opener)
         _reject_outside(file, root)
 
     def _io_open_impl(
-        file,
-        mode="r",
-        buffering=-1,
-        encoding=None,
-        errors=None,
-        newline=None,
-        closefd=True,
-        opener=None,
+        file, mode="r", buffering=-1, encoding=None, errors=None, newline=None, closefd=True, opener=None
     ):
         if isinstance(file, int) and not isinstance(file, bool):
             if fds.is_fake(file):
-                return open_virtual(
-                    fds, file, mode, buffering, encoding, errors, newline, closefd, opener
-                )
-            return orig["io.open"](
-                file, mode, buffering, encoding, errors, newline, closefd, opener
-            )
+                return open_virtual(fds, file, mode, buffering, encoding, errors, newline, closefd, opener)
+            return orig["io.open"](file, mode, buffering, encoding, errors, newline, closefd, opener)
         return _open_impl(file, mode, buffering, encoding, errors, newline, closefd, opener)
 
     def _os_open(path, flags, mode=0o777, *, dir_fd=None):
@@ -404,31 +372,23 @@ def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_
                 return fds.open_path(rel, flags)
             except OSError as exc:
                 _reraise_with_path(exc, os.fspath(path))
-        disallowed = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC
-        if flags & disallowed:
+        if flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC):
             _reject_outside(path, root)
         return orig["os.open"](path, flags, mode)
 
-    def _os_close(fd):
-        return fds.close(fd) if fds.is_fake(fd) else orig["os.close"](fd)
+    return {"builtins.open": _open_impl, "io.open": _io_open_impl, "os.open": _os_open}
 
-    def _os_read(fd, n):
-        return fds.read(fd, n) if fds.is_fake(fd) else orig["os.read"](fd, n)
 
-    def _os_write(fd, data):
-        return fds.write(fd, data) if fds.is_fake(fd) else orig["os.write"](fd, data)
+def _to_sync_fd(fd_or_obj, orig_fn):
+    if isinstance(fd_or_obj, int):
+        return fd_or_obj
+    fileno = getattr(fd_or_obj, "fileno", None)
+    if not callable(fileno):
+        return orig_fn(fd_or_obj)
+    return fileno()
 
-    def _os_lseek(fd, pos, whence):
-        return fds.lseek(fd, pos, whence) if fds.is_fake(fd) else orig["os.lseek"](fd, pos, whence)
 
-    def _to_sync_fd(fd_or_obj, orig_fn):
-        if isinstance(fd_or_obj, int):
-            return fd_or_obj
-        fileno = getattr(fd_or_obj, "fileno", None)
-        if not callable(fileno):
-            return orig_fn(fd_or_obj)
-        return fileno()
-
+def _make_fd_replacements(fds, orig):
     def _os_fsync(fd):
         raw_fd = _to_sync_fd(fd, orig["os.fsync"])
         return fds.fsync(raw_fd) if fds.is_fake(raw_fd) else orig["os.fsync"](raw_fd)
@@ -437,24 +397,26 @@ def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_
         raw_fd = _to_sync_fd(fd, orig["os.fdatasync"])
         return fds.fdatasync(raw_fd) if fds.is_fake(raw_fd) else orig["os.fdatasync"](raw_fd)
 
-    umask_state = [0o022]
+    repl = {
+        "os.close": lambda fd: fds.close(fd) if fds.is_fake(fd) else orig["os.close"](fd),
+        "os.read": lambda fd, n: fds.read(fd, n) if fds.is_fake(fd) else orig["os.read"](fd, n),
+        "os.write": lambda fd, data: fds.write(fd, data) if fds.is_fake(fd) else orig["os.write"](fd, data),
+        "os.lseek": lambda fd, pos, whence: fds.lseek(fd, pos, whence) if fds.is_fake(fd) else orig["os.lseek"](fd, pos, whence),
+        "os.fsync": _os_fsync,
+        "os.ftruncate": lambda fd, length: fds.truncate(fd, length) if fds.is_fake(fd) else orig["os.ftruncate"](fd, length),
+    }
+    optional = {
+        "os.fdatasync": _os_fdatasync,
+        "os.pread": lambda fd, n, offset: fds.pread(fd, n, offset) if fds.is_fake(fd) else orig["os.pread"](fd, n, offset),
+        "os.pwrite": lambda fd, data, offset: fds.pwrite(fd, data, offset) if fds.is_fake(fd) else orig["os.pwrite"](fd, data, offset),
+    }
+    return repl, optional
 
-    def _os_umask(mask):
-        if isinstance(mask, bool) or not isinstance(mask, int):
-            raise TypeError(f"'{type(mask).__name__}' object cannot be interpreted as an integer")
-        prev = umask_state[0]
-        umask_state[0] = mask & 0o777
-        accepted["umask"] = accepted.get("umask", 0) + 1
-        return prev
 
-    def _os_ftruncate(fd, length):
-        return fds.truncate(fd, length) if fds.is_fake(fd) else orig["os.ftruncate"](fd, length)
-
+def _make_os_truncate(vfs, fds, root, orig):
     def _os_truncate(path, length):
         if isinstance(path, int) and not isinstance(path, bool):
-            if fds.is_fake(path):
-                return fds.truncate(path, length)
-            return orig["os.truncate"](path, length)
+            return fds.truncate(path, length) if fds.is_fake(path) else orig["os.truncate"](path, length)
         rel = map_path(path, root)
         if rel is None:
             _reject_outside(path, root)
@@ -482,20 +444,17 @@ def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_
             raise OSError(errno.EISDIR, os.strerror(errno.EISDIR), caller)
         vfs.truncate(entry[1], length)
 
-    def _os_pread(fd, n, offset):
-        return fds.pread(fd, n, offset) if fds.is_fake(fd) else orig["os.pread"](fd, n, offset)
+    return _os_truncate
 
-    def _os_pwrite(fd, data, offset):
-        return fds.pwrite(fd, data, offset) if fds.is_fake(fd) else orig["os.pwrite"](fd, data, offset)
 
+def _make_namespace_replacements(vfs, root):
     def _make_rename(call_name):
         def _rename(src, dst, *, src_dir_fd=None, dst_dir_fd=None):
             if src_dir_fd is not None:
                 _reject_dir_fd(call_name, "src_dir_fd")
             if dst_dir_fd is not None:
                 _reject_dir_fd(call_name, "dst_dir_fd")
-            rel_src = map_path(src, root)
-            rel_dst = map_path(dst, root)
+            rel_src, rel_dst = map_path(src, root), map_path(dst, root)
             if rel_src is None:
                 _reject_outside(src, root)
             if rel_dst is None:
@@ -506,8 +465,7 @@ def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_
                 record_tool_error(exc)
                 raise
             except OSError as exc:
-                caller = os.fspath(src) if exc.filename == rel_src else os.fspath(dst)
-                _reraise_with_path(exc, caller)
+                _reraise_with_path(exc, os.fspath(src) if exc.filename == rel_src else os.fspath(dst))
 
         return _rename
 
@@ -536,17 +494,7 @@ def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_
         except OSError as exc:
             _reraise_with_path(exc, os.fspath(path))
 
-    replacements = {
-        "builtins.open": _open_impl,
-        "io.open": _io_open_impl,
-        "os.open": _os_open,
-        "os.close": _os_close,
-        "os.read": _os_read,
-        "os.write": _os_write,
-        "os.lseek": _os_lseek,
-        "os.fsync": _os_fsync,
-        "os.ftruncate": _os_ftruncate,
-        "os.truncate": _os_truncate,
+    return {
         "os.replace": _make_rename("os.replace"),
         "os.rename": _make_rename("os.rename"),
         "os.unlink": _make_single_path("os.unlink", "unlink"),
@@ -554,12 +502,23 @@ def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_
         "os.mkdir": _os_mkdir,
         "os.rmdir": _make_single_path("os.rmdir", "rmdir"),
     }
-    if "os.fdatasync" in orig:
-        replacements["os.fdatasync"] = _os_fdatasync
-    if "os.pread" in orig:
-        replacements["os.pread"] = _os_pread
-    if "os.pwrite" in orig:
-        replacements["os.pwrite"] = _os_pwrite
+
+
+def _make_umask_replacement(accepted):
+    umask_state = [0o022]
+
+    def _os_umask(mask):
+        if isinstance(mask, bool) or not isinstance(mask, int):
+            raise TypeError(f"'{type(mask).__name__}' object cannot be interpreted as an integer")
+        prev = umask_state[0]
+        umask_state[0] = mask & 0o777
+        accepted["umask"] = accepted.get("umask", 0) + 1
+        return prev
+
+    return _os_umask
+
+
+def _apply_determinism_and_metadata(replacements, vfs, fds, root, orig, accepted, urandom_fn, getpid_fn):
     if urandom_fn is not None and _exists_attr("os.urandom"):
         replacements["os.urandom"] = urandom_fn
     if getpid_fn is not None and _exists_attr("os.getpid"):
@@ -578,10 +537,13 @@ def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_
     replacements.update(build_read_replacements(vfs, fds, root, orig, map_path))
     accepted_repl = build_accepted_replacements(vfs, fds, root, map_path, accepted)
     if _exists_attr("os.umask"):
-        accepted_repl["os.umask"] = _os_umask
+        accepted_repl["os.umask"] = _make_umask_replacement(accepted)
     for name, fn in accepted_repl.items():
         if _exists_attr(name):
             replacements[name] = fn
+
+
+def _apply_refusals_and_default_deny(replacements):
     for name, stub in _REFUSED_STUBS.items():
         if name not in replacements:
             replacements[name] = stub
@@ -590,15 +552,12 @@ def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_
             replacements[dotted] = replacements[os_key]
     # Fast zero-allocation check: dict_keys == frozenset skips scanning unchanged modules.
     for mod_name in _DEFAULT_DENY_MODULES:
-        mod = _BASE_MODULES[mod_name]
-        mod_dict = vars(mod)
+        mod_dict = vars(_BASE_MODULES[mod_name])
         known = _KNOWN_MOD_KEYS[mod_name]
         if mod_dict.keys() == known:
             continue
         for attr in mod_dict.keys() - known:
-            if attr.startswith("_"):
-                continue
-            if not callable(mod_dict[attr]):
+            if attr.startswith("_") or not callable(mod_dict[attr]):
                 continue
             dotted = f"{mod_name}.{attr}"
             if dotted in replacements:
@@ -608,6 +567,22 @@ def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_
                 replacements[dotted] = _make_refused(dotted)
             elif entry[0] == classification.CLASS_REFUSED:
                 replacements[dotted] = _make_refused(dotted, entry[1])
+
+
+def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_fn=None):
+    replacements = {}
+    replacements.update(_make_open_replacements(fds, root, orig))
+    fd_repl, optional_fd = _make_fd_replacements(fds, orig)
+    replacements.update(fd_repl)
+    replacements["os.truncate"] = _make_os_truncate(vfs, fds, root, orig)
+    replacements.update(_make_namespace_replacements(vfs, root))
+    for name, fn in optional_fd.items():
+        if name in orig:
+            replacements[name] = fn
+    _apply_determinism_and_metadata(
+        replacements, vfs, fds, root, orig, accepted, urandom_fn, getpid_fn
+    )
+    _apply_refusals_and_default_deny(replacements)
     return replacements
 
 

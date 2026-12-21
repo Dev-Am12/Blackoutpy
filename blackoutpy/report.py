@@ -336,26 +336,11 @@ def _largest_multi_sector_write(log):
     return best
 
 
-def build_saver_report(
-    save_name,
-    params_text,
-    order,
-    order_source,
-    loader_name,
-    old_val,
-    result,
-    *,
-    fsync_info=None,
-    barrier_info=None,
-    materialize_requested=False,
-    setup_retry=False,
+def _report_header_lines(
+    safe_save, safe_params, order, order_source, safe_loader, old_val, result, fsync_info, setup_retry
 ):
-    """Render a deterministic ASCII report for check_saver()."""
     models_text = "strict, relaxed" if result.model == "both" else result.model
     torn_text = "on" if result.torn else "off"
-    safe_save = sanitize_text(save_name)
-    safe_params = sanitize_text(params_text)
-    safe_loader = sanitize_text(loader_name)
     old_repr = shorten(sanitize_text(ascii(old_val)))
     lines = [
         "Blackoutpy power-cut report",
@@ -392,7 +377,11 @@ def build_saver_report(
     if result.expanded_observes:
         names = ", ".join(sanitize_text(n) for n in sorted(result.expanded_observes))
         lines.append(f"observation: expanded to include {names}")
-    lines.append(f"search:     {_format_search_line(result)}")
+    return lines
+
+
+def _report_verdict_lines(result, fsync_info, barrier_info):
+    lines = [f"search:     {_format_search_line(result)}"]
     if fsync_info is not None and fsync_info["mode"] == "each":
         lines.append(f"fsync-fail:  each of {fsync_info['total']} file fsync calls fails once, in turn")
         for call_idx, rel_path, atom_text, dur_text in fsync_info["rows"]:
@@ -404,7 +393,11 @@ def build_saver_report(
     ])
     if barrier_info is not None:
         lines.extend(barrier_info["lines"])
+    return lines
 
+
+def _collect_failure_blocks(result, fsync_info):
+    lines = []
     failing_details = {}
     failing_worlds = []
     if fsync_info is not None and fsync_info["mode"] == "each":
@@ -412,35 +405,51 @@ def build_saver_report(
             p_res, rec, ff_idx = fsync_info["prop_results"][prop_name]
             if rec.failing_verdict is not None:
                 snaps = _inode_paths_per_call(p_res.log)
-                block, detail = _format_failure_block(
-                    prop_name, rec, p_res, snaps, fsync_fail=ff_idx
-                )
+                block, detail = _format_failure_block(prop_name, rec, p_res, snaps, fsync_fail=ff_idx)
                 lines.extend(block)
                 failing_details[prop_name] = detail
                 timeline_text = "\n".join(block[1:]) + "\n"
                 failing_worlds.append((prop_name, p_res.log, rec.failing_verdict.failing_world, timeline_text))
-        exit_code = 1 if failing_details else 0
-    else:
-        ff_idx = fsync_info["call"] if fsync_info is not None else None
-        snapshots = _inode_paths_per_call(result.log)
-        for prop_name in ("ATOMICITY", "DURABILITY"):
-            rec = result.verdicts[prop_name]
-            if rec.failing_verdict is not None:
-                block, detail = _format_failure_block(
-                    prop_name, rec, result, snapshots, fsync_fail=ff_idx
-                )
-                lines.extend(block)
-                failing_details[prop_name] = detail
-                timeline_text = "\n".join(block[1:]) + "\n"
-                failing_worlds.append((prop_name, result.log, rec.failing_verdict.failing_world, timeline_text))
-        exit_code = result.exit_code
+        return lines, failing_details, failing_worlds, (1 if failing_details else 0)
+    ff_idx = fsync_info["call"] if fsync_info is not None else None
+    snapshots = _inode_paths_per_call(result.log)
+    for prop_name in ("ATOMICITY", "DURABILITY"):
+        rec = result.verdicts[prop_name]
+        if rec.failing_verdict is not None:
+            block, detail = _format_failure_block(prop_name, rec, result, snapshots, fsync_fail=ff_idx)
+            lines.extend(block)
+            failing_details[prop_name] = detail
+            timeline_text = "\n".join(block[1:]) + "\n"
+            failing_worlds.append((prop_name, result.log, rec.failing_verdict.failing_world, timeline_text))
+    return lines, failing_details, failing_worlds, result.exit_code
 
+
+def build_saver_report(
+    save_name,
+    params_text,
+    order,
+    order_source,
+    loader_name,
+    old_val,
+    result,
+    *,
+    fsync_info=None,
+    barrier_info=None,
+    materialize_requested=False,
+    setup_retry=False,
+):
+    """Render a deterministic ASCII report for check_saver()."""
+    lines = _report_header_lines(
+        sanitize_text(save_name), sanitize_text(params_text), order, order_source,
+        sanitize_text(loader_name), old_val, result, fsync_info, setup_retry,
+    )
+    lines.extend(_report_verdict_lines(result, fsync_info, barrier_info))
+    block_lines, failing_details, failing_worlds, exit_code = _collect_failure_blocks(result, fsync_info)
+    lines.extend(block_lines)
     if materialize_requested and not failing_worlds:
         lines.append("materialize: nothing to write, no failing world")
-
-    text = "\n".join(lines) + "\n"
     return Report(
-        text=text,
+        text="\n".join(lines) + "\n",
         exit_code=exit_code,
         verdicts=dict(result.verdicts),
         oplog=result.recorded.oplog,

@@ -10,6 +10,10 @@ CHECKED_MODULES = (
     "blackoutpy/saver.py",
     "blackoutpy/barriers.py",
     "blackoutpy/materialize.py",
+    "blackoutpy/patch.py",
+    "blackoutpy/cli.py",
+    "blackoutpy/report.py",
+    "blackoutpy/tempdir.py",
 )
 MAX_FUNCTION_LINES = 60
 
@@ -26,10 +30,10 @@ def _long_functions(path, limit=MAX_FUNCTION_LINES):
 
 
 class CodeShapeTests(unittest.TestCase):
-    """Enforce the 60-line maximum function length on saver, barriers, and materialize."""
+    """Enforce the 60-line maximum function length on checked blackoutpy modules."""
 
     def test_no_function_exceeds_60_lines(self):
-        """No function in saver.py, barriers.py, or materialize.py exceeds 60 lines."""
+        """No function in checked blackoutpy modules exceeds 60 lines."""
         violations = {}
         for rel in CHECKED_MODULES:
             found = _long_functions(REPO_ROOT / rel)
