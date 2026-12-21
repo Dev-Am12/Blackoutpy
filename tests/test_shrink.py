@@ -1,4 +1,4 @@
-"""Tests for ddmin shrinker, legality, brute-force minimality, controls, and cap (step 3.5)."""
+"""Tests for ddmin shrinker, legality, brute-force minimality, controls, and cap."""
 
 import json
 import os

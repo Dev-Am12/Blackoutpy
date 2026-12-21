@@ -1,4 +1,4 @@
-"""Tests for the audit-hook tripwire (step 3.2b)."""
+"""Tests for the audit-hook tripwire."""
 
 import io
 import os

@@ -1,4 +1,4 @@
-"""Tests for classification table, runtime default-deny, and ACCEPTED calls (step 3.2a)."""
+"""Tests for classification table, runtime default-deny, and ACCEPTED calls."""
 
 import importlib
 import importlib.util
@@ -184,7 +184,7 @@ class ClassificationTests(unittest.TestCase):
             self.assertEqual(run_fl.accepted.get("flock"), 1)
             self.assertEqual(run_fl.accepted.get("lockf"), 1)
 
-        # F-38: os.umask is accepted (starts at 0o022, returns previous, restores after run/error).
+        # os.umask is accepted (starts at 0o022, returns previous, restores after run/error).
         self.assertEqual(classification.classify("os", "umask")[0], classification.CLASS_ACCEPTED)
         self.assertEqual(classification.classify("os", "register_at_fork")[0], classification.CLASS_REFUSED)
         real_umask = os.umask(0o022)

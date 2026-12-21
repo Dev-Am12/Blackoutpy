@@ -1,4 +1,4 @@
-"""Verify generated hostile-case table in README.md matches hostile/ (step 3.3b)."""
+"""Verify generated hostile-case table in README.md matches hostile/."""
 
 from pathlib import Path
 import tempfile

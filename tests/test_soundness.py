@@ -1,4 +1,4 @@
-"""Regression tests for Step 7.7 soundness fixes: (b) shrink, (c) ReadTrap, (d) fsync wrap."""
+"""Regression tests for shrink, ReadTrap, and wrapped fsync EIO soundness fixes."""
 
 import os
 import unittest

@@ -216,7 +216,7 @@ class HostileSuiteTests(unittest.TestCase):
                     self.assertNotIn("Traceback", combined)
 
     def test_E_check_semantics_and_disk_isolation(self):
-        """Verify D32 check return/exception semantics and per-world disk isolation."""
+        """Verify check return/exception semantics and per-world disk isolation."""
         def work(root):
             with open(os.path.join(root, "f"), "wb") as fh:
                 fh.write(b"ok")

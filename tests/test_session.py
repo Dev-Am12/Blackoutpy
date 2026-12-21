@@ -1,4 +1,4 @@
-"""Session tests including Tripwire A (real Python S1..S5 match golden oplogs)."""
+"""Session tests including real Python S1..S5 matching golden oplogs."""
 
 import io
 import json
@@ -23,7 +23,7 @@ REAL_OPEN = open
 
 
 class SessionTests(unittest.TestCase):
-    """Verify Tripwire A, loud failure on bypassed open, sanity, determinism, and ack."""
+    """Verify golden oplog matches, loud failure on bypassed open, sanity, determinism, and ack."""
 
     def test_A_tripwire_real_savers_s1_to_s5_match_golden_oplogs(self):
         """Ensure real Python savers S1..S5 reproduce golden oplogs as canonical JSON."""

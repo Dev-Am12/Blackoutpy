@@ -1,4 +1,4 @@
-"""Tests for wall-clock watchdog TimeLimitError (step 3.3b) with hard subprocess guards."""
+"""Tests for wall-clock watchdog TimeLimitError with hard subprocess guards."""
 
 import json
 import os

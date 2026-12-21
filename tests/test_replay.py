@@ -63,7 +63,7 @@ def _save_s5_uuid_changed(path, value):
 
 
 class ReplayTests(unittest.TestCase):
-    """Acceptance A to G for step 3.6b."""
+    """Replay acceptance checks A to G."""
 
     def test_A_replay_s1_s3_and_s6_torn_match_original_blocks(self):
         """Replaying S1, S3 durability, and torn S6 tokens reproduces original blocks byte-for-byte."""
