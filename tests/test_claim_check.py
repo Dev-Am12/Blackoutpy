@@ -1,11 +1,14 @@
 """Tests for tools/claim_check.py and known-bad controls for each claim check."""
 
+import contextlib
+import io
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from tools import claim_check
 
@@ -28,19 +31,16 @@ class ClaimCheckTests(unittest.TestCase):
     """Verify claim_check passes on this repository and fails cleanly on tampered copies."""
 
     def test_cli_passes_on_repository(self):
-        """Running python tools/claim_check.py on the repository exits 0 with one line per check."""
-        proc = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "tools" / "claim_check.py")],
-            cwd=str(REPO_ROOT),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=120,
-            check=False,
-        )
-        self.assertEqual(proc.returncode, 0, msg=proc.stdout + "\n" + proc.stderr)
-        lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
-        self.assertEqual(len(lines), 6, msg=proc.stdout)
+        """Running claim_check.main on the repository exits 0 with one line per check."""
+        stdout_buf = io.StringIO()
+        stderr_buf = io.StringIO()
+        with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+            rc = claim_check.main([])
+        out = stdout_buf.getvalue()
+        err = stderr_buf.getvalue()
+        self.assertEqual(rc, 0, msg=out + "\n" + err)
+        lines = [ln for ln in out.splitlines() if ln.strip()]
+        self.assertEqual(len(lines), 6, msg=out)
 
     def test_control_wrong_exit_number_fails_only_check_a(self):
         """Tampering an exit code in README.md fails check (a) and leaves others passing."""
@@ -126,6 +126,38 @@ class ClaimCheckTests(unittest.TestCase):
             results = claim_check.run_checks(root, run_cwd=REPO_ROOT, skip_commands=True)
             failed = [cid for cid, passed, _ in results if not passed]
             self.assertEqual(failed, ["f"], msg=results)
+
+    def test_no_documented_command_runs_twice(self):
+        """Repeated claim_check and doc command checks execute each command line only once."""
+        expected_rc = {}
+        for rel in claim_check.COMMAND_CHECK_DOCS:
+            for ctx, info, lines in claim_check.parse_blocks((REPO_ROOT / rel).read_text(encoding="utf-8")):
+                if info != "text":
+                    continue
+                for line in lines:
+                    match = claim_check.CMD_RE.match(line)
+                    if match:
+                        argv = claim_check.to_argv(match.group(1), "powershell" in ctx)
+                        expected_rc[claim_check.cache_key(argv, REPO_ROOT)] = int(match.group(2))
+
+        seen = []
+
+        def _fake_run_cmd(argv, cwd=REPO_ROOT):
+            key = claim_check.cache_key(argv, cwd=cwd)
+            seen.append(key)
+            stdout = b"corpus: 9 of 9 match the golden verdicts\n" if "corpus" in argv else b""
+            return subprocess.CompletedProcess(argv, expected_rc.get(key, 0), stdout=stdout, stderr=b"")
+
+        with mock.patch.dict(claim_check.SHARED_CMD_CACHE, {}, clear=True):
+            with mock.patch.object(claim_check, "run_cmd", side_effect=_fake_run_cmd):
+                r1 = claim_check.run_checks(REPO_ROOT, run_cwd=REPO_ROOT)
+                r2 = claim_check.run_checks(REPO_ROOT, run_cwd=REPO_ROOT)
+                ok_a, msg_a = claim_check.check_documented_commands(REPO_ROOT, None, cwd=REPO_ROOT)
+        self.assertTrue(all(ok for _, ok, _ in r1), msg=r1)
+        self.assertTrue(all(ok for _, ok, _ in r2), msg=r2)
+        self.assertTrue(ok_a, msg=msg_a)
+        self.assertGreaterEqual(len(seen), 18, msg="expected all unique documented commands to run")
+        self.assertEqual(len(seen), len(set(seen)), msg=f"duplicate command executions: {len(seen) - len(set(seen))}")
 
 
 if __name__ == "__main__":

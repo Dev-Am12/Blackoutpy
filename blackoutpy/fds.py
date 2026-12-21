@@ -326,3 +326,12 @@ class FakeFds:
         if entry.is_dir:
             raise _os_error(errno.EISDIR, entry.path)
         return self._vfs.size(entry.inode)
+
+    def check_open(self, fd):
+        """Validate that fd is an open simulated descriptor, raising EBADF otherwise."""
+        self._get(fd)
+
+    def stat_info(self, fd):
+        """Return (is_dir, inode) for open simulated descriptor fd, raising EBADF otherwise."""
+        entry = self._get(fd)
+        return entry.is_dir, entry.inode

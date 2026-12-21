@@ -110,11 +110,10 @@ def _make_fstat_fn(vfs, fds, orig_fn):
     def _fstat(fd):
         if not fds.is_fake(fd):
             return orig_fn(fd)
-        # FakeFds has no public stat accessor yet; _get validates liveness and returns _FdEntry.
-        entry = fds._get(fd)  # noqa: SLF001
-        if entry.is_dir:
+        is_dir, inode = fds.stat_info(fd)
+        if is_dir:
             return _make_stat_result("dir", 0, 0)
-        return _make_stat_result("file", entry.inode, vfs.size(entry.inode))
+        return _make_stat_result("file", inode, vfs.size(inode))
 
     return _fstat
 
@@ -366,7 +365,7 @@ def build_accepted_replacements(vfs, fds, root, map_path, accepted):
             if _is_int_fd(path):
                 if not fds.is_fake(path):
                     _reject_outside(path, root)
-                fds._get(path)  # noqa: SLF001
+                fds.check_open(path)
                 _bump_accepted(accepted, key)
                 return None
             rel = map_path(path, root)
@@ -385,7 +384,7 @@ def build_accepted_replacements(vfs, fds, root, map_path, accepted):
                 raise_tool_error(UnsupportedCallError(
                     f"`{call_name}` on a real descriptor is not allowed inside a checked save"
                 ))
-            fds._get(fd_int)  # noqa: SLF001
+            fds.check_open(fd_int)
             _bump_accepted(accepted, key)
             return None
 

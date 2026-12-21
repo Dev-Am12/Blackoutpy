@@ -73,3 +73,45 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
   - Allowing subdirectories in `NAME`: rejected to keep the option minimal and prevent path-traversal mistakes.
   - Still running the empty-file retry when `--setup-file` is provided: rejected because replacing explicit initial files with an empty `data/state.json` would hide user mistakes.
 - **Consequences:** Savers needing real prior files now check and replay cleanly without changing token format, while runs without `--setup-file` stay byte-identical.
+
+## D-83: Emit self-contained unittest regression files with --emit-test
+
+- **Decision:** Add `blackoutpy/emit.py` and `--emit-test PATH` on `check`. When `exit_code` is `1`, write a deterministic, UTF-8, LF `unittest` file that loads `FILE.py` specs relative to the emitted test file (or module specs with `importlib.import_module`), calls `blackoutpy.check_saver` with the same `old`, `new`, `order`, `model`, `torn`, `fsync_fail`, and `seed` embedded via `json.loads(repr(json.dumps(...)))`, and asserts `exit_code == 0` with `report.text` as the failure message. Refuse an existing `PATH` upfront with exit `2`. When nothing fails, write nothing and print `emit-test: nothing to write, no failing world` (suppressed in `--json` mode so stdout remains one JSON object).
+- **Context:** A failing crash-safety check should be easy to turn into a regression test in the user's own project without manual copy-paste or absolute paths.
+- **Alternatives rejected:**
+  - Embedding absolute paths to user saver files: rejected because emitted tests must stay portable across machines and match repository determinism rules.
+  - Pasting raw Python literals or f-strings from user JSON values: rejected because quotes, backslashes, newlines, or triple quotes could break syntax or inject code.
+  - Overwriting an existing file at `PATH`: rejected to avoid clobbering user tests silently.
+- **Consequences:** Failing checks produce portable, injection-safe `unittest` files with no timestamps or absolute paths, while passing checks write nothing.
+
+## D-84: Share the documented-command cache in claim_check and test Windows shell quoting in CI
+
+- **Decision:** Add a module-level `SHARED_CMD_CACHE`, `cache_key()` (normalizing `--materialize <dir>`), and `run_cmd_cached()` in `tools/claim_check.py`, and default `check_doc_command_line`, `check_documented_commands`, `check_corpus_verdicts`, `run_checks`, and `main` to `SHARED_CMD_CACHE`. Have `tests/test_claim_check.py` call `claim_check.main([])` in-process and have `tests/test_docs_commands.py` reuse `SHARED_CMD_CACHE` and `run_cmd_cached()`. Add one Windows step to `.github/workflows/ci.yml` running the README's S1 command in Windows PowerShell 5.1 (`shell: powershell`, escaped JSON form) and in `cmd` with `--old-file`/`--new-file`, checking exit code `1`, without adding matrix cells.
+- **Context:** `tests/test_claim_check.py` and `tests/test_docs_commands.py` re-ran the same documented commands (including `tools/diff_reference.py --quick`), and no CI step verified the README's quoted-JSON S1 command in real Windows shells.
+- **Alternatives rejected:**
+  - Persisting a subprocess cache on disk: rejected because serializing `CompletedProcess` objects adds temp-file state and cleanup complexity when calling `claim_check.main([])` in-process achieves full sharing cleanly.
+  - Adding a new CI matrix cell for Windows shell quoting: rejected because the README stats table counts matrix cells and one step on existing Windows cells covers both PowerShell 5.1 and `cmd`.
+  - Removing known-bad controls to save time: rejected because every control must remain executable and capable of failing.
+- **Consequences:** Each documented command runs at most once per test-suite process while every known-bad control remains active. The GitHub Actions YAML step itself can only be verified on GitHub.
+
+## D-85: Split patch.py and cli.py under 500 lines and replace private Vfs/FakeFds accesses
+
+- **Decision:** Move refusal stubs, `ENOSYS`/`ENOTSUP` fallbacks, module refusals, `shutil.copy2` fallback, and default-deny scanning from `blackoutpy/patch.py` into `blackoutpy/patch_stubs.py` (re-exporting `_enosys` and `_listxattr_enotsup` for existing tests). Move `BlackoutpyParser` and the argument-parser builders from `blackoutpy/cli.py` into `blackoutpy/cli_args.py`. Add `Vfs.ensure_setup_dir()`, `FakeFds.check_open()`, and `FakeFds.stat_info()` so `tempdir.py` and `readcalls.py` stop accessing private fields directly. Extend `tests/test_code_shape.py` to check the new modules and enforce the 500-line ceiling on all four split modules.
+- **Context:** `patch.py` and `cli.py` had grown past the 500-line guideline, and `tempdir.py` / `readcalls.py` relied on private attributes with `noqa` suppressions.
+- **Alternatives rejected:**
+  - Leaving `patch.py` and `cli.py` intact and raising the size guideline: rejected because splitting cohesive responsibilities keeps both modules easy to audit without changing behaviour.
+  - Editing `tests/test_shutil_modules.py` to import from `patch_stubs`: rejected to stay strictly within the allowed file list and keep internal test imports compatible.
+- **Consequences:** All four split modules stay at or below 500 lines, replacement installation order and CLI output remain byte-identical, and `tempdir.py` / `readcalls.py` use only public `Vfs` and `FakeFds` methods.
+
+## D-86: An emitted test must run wherever the check ran
+
+- **Decision:** `--emit-test` embeds setup files (as hex inside the JSON text) and a non-default `--timeout`. A `FILE.py`
+  spec that has no relative path from the output file (another Windows drive) is refused before the check runs.
+- **Context:** A test emitted after `--setup-file` could never pass, and the cross-drive refusal came after the check,
+  so the finished report was never printed.
+- **Alternatives rejected:**
+  - Embedding an absolute path for the other-drive case: rejected because the file would not be portable.
+  - Refusing `--emit-test` together with `--setup-file`: rejected because savers that need prior content are the ones
+    most in need of a regression test.
+- **Consequences:** Emitted tests reproduce the checked scenario. Other-drive layouts need the module form or an output
+  path on the saver's drive.

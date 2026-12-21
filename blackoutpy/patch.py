@@ -5,15 +5,11 @@ on every platform, even though real Windows does not. Interception is single-thr
 and installs no locks.
 """
 
-import builtins
 import errno
-import importlib
-import io
 import ntpath
 import os
-import sys
 
-from blackoutpy import classification
+from blackoutpy import patch_stubs
 from blackoutpy.errors import (
     BlackoutpyError,
     UnsupportedCallError,
@@ -34,106 +30,15 @@ from blackoutpy.vfs import VfsUnsupportedError
 
 DEFAULT_ROOT = r"Z:\__blackoutpy__\root" if os.name == "nt" else "/__blackoutpy__/root"
 
-_OS_PATH_REFUSED = (
-    ("os.path.getmtime", "timestamps are not modelled"),
-    ("os.path.getatime", "timestamps are not modelled"),
-    ("os.path.getctime", "timestamps are not modelled"),
-)
+_BASE_MODULES = patch_stubs.BASE_MODULES
+_DEFAULT_DENY_MODULES = patch_stubs.DEFAULT_DENY_MODULES
+_resolve_parent_and_attr = patch_stubs.resolve_parent_and_attr
+_exists_attr = patch_stubs.exists_attr
+_enosys = patch_stubs.enosys
+_listxattr_enotsup = patch_stubs.listxattr_enotsup
 
-
-def _try_import(name):
-    try:
-        return importlib.import_module(name)
-    except ImportError:
-        return None
-
-
-_BASE_MODULES = {"builtins": builtins, "io": io, "os": os}
-for _opt_name in ("posix", "nt", "fcntl"):
-    _opt_mod = _try_import(_opt_name)
-    if _opt_mod is not None:
-        _BASE_MODULES[_opt_name] = _opt_mod
-
-_DEFAULT_DENY_MODULES = tuple(
-    name for name in ("os", "posix", "nt", "io", "fcntl") if name in _BASE_MODULES
-)
-
-
-def _resolve_parent_and_attr(dotted):
-    parts = dotted.split(".")
-    target = _BASE_MODULES[parts[0]]
-    for part in parts[1:-1]:
-        target = getattr(target, part)
-    return target, parts[-1]
-
-
-def _exists_attr(dotted):
-    parts = dotted.split(".")
-    if parts[0] not in _BASE_MODULES:
-        return False
-    target = _BASE_MODULES[parts[0]]
-    for part in parts[1:]:
-        if not hasattr(target, part):
-            return False
-        target = getattr(target, part)
-    return True
-
-
-def _build_refused_table():
-    table = {}
-    for dotted, (cls_name, detail) in classification.EXACT.items():
-        if cls_name == classification.CLASS_REFUSED and _exists_attr(dotted):
-            table[dotted] = detail
-    for dotted, detail in _OS_PATH_REFUSED:
-        if _exists_attr(dotted):
-            table[dotted] = detail
-    for mod_name in _DEFAULT_DENY_MODULES:
-        mod = _BASE_MODULES[mod_name]
-        for attr in vars(mod):
-            if attr.startswith("_"):
-                continue
-            obj = getattr(mod, attr)
-            if not callable(obj):
-                continue
-            dotted = f"{mod_name}.{attr}"
-            entry = classification.classify(mod_name, attr)
-            if entry is not None and entry[0] == classification.CLASS_REFUSED:
-                table[dotted] = entry[1]
-    return table
-
-
-REFUSED = _build_refused_table()
-
-
-def _precompute_module_scan():
-    known_keys = {}
-    refused_static = {}
-    mirror_static = []
-    for mod_name in _DEFAULT_DENY_MODULES:
-        mod = _BASE_MODULES[mod_name]
-        keys = set()
-        for attr in vars(mod):
-            keys.add(attr)
-            if attr.startswith("_"):
-                continue
-            if not callable(getattr(mod, attr)):
-                continue
-            dotted = f"{mod_name}.{attr}"
-            entry = classification.classify(mod_name, attr)
-            if entry is None:
-                refused_static[dotted] = None
-            elif entry[0] == classification.CLASS_REFUSED:
-                refused_static[dotted] = entry[1]
-            elif mod_name in ("posix", "nt") and entry[0] in (
-                classification.CLASS_MODELLED,
-                classification.CLASS_ACCEPTED,
-            ):
-                mirror_static.append((dotted, f"os.{attr}"))
-        known_keys[mod_name] = frozenset(keys)
-    return known_keys, refused_static, tuple(mirror_static)
-
-
-_KNOWN_MOD_KEYS, _REFUSED_STATIC, _MIRROR_STATIC = _precompute_module_scan()
+REFUSED = patch_stubs.build_refused_table()
+_KNOWN_MOD_KEYS, _REFUSED_STATIC, _MIRROR_STATIC = patch_stubs.precompute_module_scan()
 
 _MODELED_NAMES = (
     "builtins.open",
@@ -223,117 +128,7 @@ def _reraise_with_path(exc, caller_path):
     raise OSError(exc.errno, exc.strerror, caller_path) from None
 
 
-def _make_refused(dotted, message=None):
-    if message is None:
-        mod_name, attr = dotted.rsplit(".", 1)
-        full_msg = classification.refusal_message(mod_name, attr)
-    else:
-        full_msg = f"`{dotted}` is not supported inside a checked save (not modelled yet): {message}"
-
-    def refused(*_args, **_kwargs):
-        raise_tool_error(UnsupportedCallError(full_msg))
-
-    refused.__name__ = dotted.split(".")[-1]
-    refused.__blackoutpy_refused__ = True
-    return refused
-
-
-def _enosys(*_args, **_kwargs):
-    raise OSError(errno.ENOSYS, os.strerror(errno.ENOSYS))
-
-
-def _fcopyfile_enotsup(*_args, **_kwargs):
-    raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
-
-
-def _listxattr_enotsup(path=None, *, follow_symlinks=True):
-    del follow_symlinks
-    filename = None
-    if path is not None and not (isinstance(path, int) and not isinstance(path, bool)):
-        try:
-            filename = os.fspath(path)
-        except TypeError:
-            filename = path
-    raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP), filename)
-
-
-def _chflags_enotsup(path=None, flags=None, *, follow_symlinks=True):
-    """macOS shutil.copystat calls chflags and tolerates ENOTSUP; file flags are not modelled."""
-    del flags, follow_symlinks
-    filename = None
-    if path is not None and not (isinstance(path, int) and not isinstance(path, bool)):
-        try:
-            filename = os.fspath(path)
-        except TypeError:
-            filename = path
-    raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP), filename)
-
-
-def _make_module_refusal(dotted, detail):
-    full_msg = f"`{dotted}` {detail}"
-
-    def refused(*_args, **_kwargs):
-        raise_tool_error(UnsupportedCallError(full_msg))
-
-    refused.__name__ = dotted.rsplit(".", 1)[-1]
-    refused.__blackoutpy_refused__ = True
-    return refused
-
-
-def _install_module_refusals(saved):
-    for dotted, detail in classification.MODULE_REFUSALS.items():
-        parts = dotted.split(".")
-        target = sys.modules.get(parts[0])
-        if target is None:
-            continue
-        for part in parts[1:-1]:
-            target = getattr(target, part, None)
-            if target is None:
-                break
-        if target is None or not hasattr(target, parts[-1]):
-            continue
-        attr = parts[-1]
-        orig = getattr(target, attr)
-        saved[dotted] = (target, attr, orig)
-        if dotted == "threading.Thread.start":
-            def _guarded_start(self, *args, _orig=orig, _msg=f"`{dotted}` {detail}", **kwargs):
-                if getattr(self, "_blackoutpy_internal", False):
-                    return _orig(self, *args, **kwargs)
-                raise_tool_error(UnsupportedCallError(_msg))
-
-            _guarded_start.__name__ = "start"
-            setattr(target, attr, _guarded_start)
-        else:
-            setattr(target, attr, _make_module_refusal(dotted, detail))
-
-
-def _install_shutil_copy2_fallback(saved):
-    winapi = sys.modules.get("_winapi")
-    shutil_mod = sys.modules.get("shutil")
-    if winapi is None or shutil_mod is None or not hasattr(winapi, "CopyFile2"):
-        return
-    orig_copy2 = getattr(shutil_mod, "copy2", None)
-    if orig_copy2 is None:
-        return
-    saved["shutil.copy2"] = (shutil_mod, "copy2", orig_copy2)
-
-    def _copy2_via_copyfile(src, dst, *, follow_symlinks=True):
-        if os.path.isdir(dst):
-            dst = os.path.join(dst, os.path.basename(src))
-        shutil_mod.copyfile(src, dst, follow_symlinks=follow_symlinks)
-        shutil_mod.copystat(src, dst, follow_symlinks=follow_symlinks)
-        return dst
-
-    _copy2_via_copyfile.__name__ = "copy2"
-    setattr(shutil_mod, "copy2", _copy2_via_copyfile)
-
-
-_REFUSED_STUBS = {
-    dotted: _make_refused(dotted, detail) for dotted, detail in _REFUSED_STATIC.items()
-}
-for _dotted, _detail in REFUSED.items():
-    if _dotted not in _REFUSED_STUBS:
-        _REFUSED_STUBS[_dotted] = _make_refused(_dotted, _detail)
+_REFUSED_STUBS = patch_stubs.build_refused_stubs(_REFUSED_STATIC, REFUSED)
 
 
 def _make_open_replacements(fds, root, orig):
@@ -530,10 +325,10 @@ def _apply_determinism_and_metadata(replacements, vfs, fds, root, orig, accepted
         replacements["os.listxattr"] = _listxattr_enotsup
     for name in ("os.chflags", "os.lchflags"):
         if _exists_attr(name):
-            replacements[name] = _chflags_enotsup
+            replacements[name] = patch_stubs.chflags_enotsup
     if _exists_attr("posix._fcopyfile"):
         # macOS shutil.copyfile calls posix._fcopyfile on descriptors; ENOTSUP makes it fall back to read and write.
-        replacements["posix._fcopyfile"] = _fcopyfile_enotsup
+        replacements["posix._fcopyfile"] = patch_stubs.fcopyfile_enotsup
     replacements.update(build_read_replacements(vfs, fds, root, orig, map_path))
     accepted_repl = build_accepted_replacements(vfs, fds, root, map_path, accepted)
     if _exists_attr("os.umask"):
@@ -541,32 +336,6 @@ def _apply_determinism_and_metadata(replacements, vfs, fds, root, orig, accepted
     for name, fn in accepted_repl.items():
         if _exists_attr(name):
             replacements[name] = fn
-
-
-def _apply_refusals_and_default_deny(replacements):
-    for name, stub in _REFUSED_STUBS.items():
-        if name not in replacements:
-            replacements[name] = stub
-    for dotted, os_key in _MIRROR_STATIC:
-        if dotted not in replacements and os_key in replacements:
-            replacements[dotted] = replacements[os_key]
-    # Fast zero-allocation check: dict_keys == frozenset skips scanning unchanged modules.
-    for mod_name in _DEFAULT_DENY_MODULES:
-        mod_dict = vars(_BASE_MODULES[mod_name])
-        known = _KNOWN_MOD_KEYS[mod_name]
-        if mod_dict.keys() == known:
-            continue
-        for attr in mod_dict.keys() - known:
-            if attr.startswith("_") or not callable(mod_dict[attr]):
-                continue
-            dotted = f"{mod_name}.{attr}"
-            if dotted in replacements:
-                continue
-            entry = classification.classify(mod_name, attr)
-            if entry is None:
-                replacements[dotted] = _make_refused(dotted)
-            elif entry[0] == classification.CLASS_REFUSED:
-                replacements[dotted] = _make_refused(dotted, entry[1])
 
 
 def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_fn=None):
@@ -582,7 +351,9 @@ def _build_replacements(vfs, fds, root, orig, accepted, urandom_fn=None, getpid_
     _apply_determinism_and_metadata(
         replacements, vfs, fds, root, orig, accepted, urandom_fn, getpid_fn
     )
-    _apply_refusals_and_default_deny(replacements)
+    patch_stubs.apply_refusals_and_default_deny(
+        replacements, _REFUSED_STUBS, _MIRROR_STATIC, _KNOWN_MOD_KEYS
+    )
     return replacements
 
 
@@ -614,8 +385,8 @@ def install(vfs, fds, root=DEFAULT_ROOT, accepted=None, *, urandom_fn=None, getp
         parent, attr = target
         saved[name] = (parent, attr, getattr(parent, attr))
         setattr(parent, attr, func)
-    _install_shutil_copy2_fallback(saved)
-    _install_module_refusals(saved)
+    patch_stubs.install_shutil_copy2_fallback(saved)
+    patch_stubs.install_module_refusals(saved)
     _ACTIVE = True
     return saved
 

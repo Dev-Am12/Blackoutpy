@@ -35,17 +35,17 @@ All modules are in `blackoutpy/` and use only the standard library ([D-01](decis
 
 | Layer | Module | Role |
 | --- | --- | --- |
-| Front door | `cli.py` | `check`, `replay`, `demo` and `corpus` commands; exit codes 0, 1, 2 |
+| Front door | `cli.py`, `cli_args.py` | `check`, `replay`, `demo` and `corpus` commands; argument parsers; exit codes 0, 1, 2 |
 | | `saver.py` | `check_saver()`: runs old and new saves, argument-order detection, sanity checks |
 | | `explore.py`, `checks.py` | Property exploration with pruning; built-in check factories |
-| | `report.py`, `replay.py`, `jsonout.py` | Deterministic reports and `bp1.` replay tokens; reproduction; `--json` output |
+| | `report.py`, `replay.py`, `jsonout.py`, `emit.py` | Deterministic reports and `bp1.` tokens; replay; `--json`; `--emit-test` |
 | | `barriers.py`, `faults.py`, `materialize.py` | `--barriers`, `--fsync-fail`, `--materialize` |
 | | `shrink.py`, `verdicts.py`, `errors.py` | Minimal failing world; verdict records; error classes |
 | Model core | `model.py`, `worlds.py` | Log validation and micro-operations; barriers and worlds |
 | | `enumerate.py`, `observe.py` | Crash-point enumeration, sampling, pruning by what `load()` can observe |
 | Virtual disk | `vfs.py`, `fds.py`, `rawio.py` | In-memory disk and recorder; descriptors; buffered I/O matching CPython |
 | | `readcalls.py`, `tempdir.py` | Read-only observation calls; deterministic `tempfile` |
-| Interception | `session.py`, `patch.py` | Recording sessions; the `os` and `open` replacements |
+| Interception | `session.py`, `patch.py`, `patch_stubs.py` | Recording sessions; `os`/`open` replacements; refusal and fallback stubs |
 | | `classification.py` | Default-deny table of every public `os`, `io` and `fcntl` callable |
 | Guards | `sweep.py`, `tripwire.py` | Alias rebinding; audit-hook tripwire for real writes |
 | | `determinism.py`, `limits.py` | Seeded clocks and randomness; wall-clock watchdog |

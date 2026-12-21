@@ -49,3 +49,17 @@ jobs:
       - run: python tools/kill_crosscheck.py
         if: runner.os != 'Windows'
         timeout-minutes: 2
+      - name: Check README S1 quoting in PowerShell 5.1 and cmd
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          python -m blackoutpy check examples/gallery.py:s1_save load --old '{\"a\": 1}' --new '{\"a\": 2}'
+          if ($LASTEXITCODE -ne 1) { throw "PowerShell S1 command exited $LASTEXITCODE (expected 1)" }
+          $oldFile = Join-Path $env:RUNNER_TEMP "old.json"
+          $newFile = Join-Path $env:RUNNER_TEMP "new.json"
+          [System.IO.File]::WriteAllText($oldFile, '{"a": 1}', [System.Text.UTF8Encoding]::new($false))
+          [System.IO.File]::WriteAllText($newFile, '{"a": 2}', [System.Text.UTF8Encoding]::new($false))
+          cmd /c "python -m blackoutpy check examples/gallery.py:s1_save load --old-file `"$oldFile`" --new-file `"$newFile`""
+          if ($LASTEXITCODE -ne 1) { throw "cmd S1 --old-file command exited $LASTEXITCODE (expected 1)" }
+          # GitHub ends a powershell step with `exit $LASTEXITCODE`; the expected 1 would fail it.
+          exit 0

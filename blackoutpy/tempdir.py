@@ -27,11 +27,7 @@ class _DeterministicNameSequence:
 
 def _ensure_lazy_tmpdir(vfs):
     """Add durable empty 'tmp' to vfs setup without emitting any mkdir call."""
-    if vfs.lookup("tmp") is not None:
-        return
-    # vfs.py exposes no setup-dir mutator; append directly so oplog calls stay untouched.
-    vfs._setup_dirs = vfs._setup_dirs + ("tmp",)  # noqa: SLF001
-    vfs._entries[("", "tmp")] = ("dir", None)  # noqa: SLF001
+    vfs.ensure_setup_dir("tmp")
 
 
 class _DeleteOnCloseWrapper:
