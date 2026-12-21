@@ -181,3 +181,4 @@ File: [`docs/decisions/08-hardening.md`](docs/decisions/08-hardening.md)
 | [D-78](docs/decisions/08-hardening.md#d-78-escape-user-text-bound-echoed-values-handle-interrupts-and-closed-pipes) | Escape user text, bound echoed values, handle interrupts and closed pipes |
 | [D-79](docs/decisions/08-hardening.md#d-79-one-timeout-injection-then-a-hard-exit-on-the-command-line-only) | One timeout injection, then a hard exit on the command line only |
 | [D-80](docs/decisions/08-hardening.md#d-80-generate-the-measured-evidence-table-and-pin-quoted-output) | Generate the measured-evidence table and pin quoted output |
+| [D-81](docs/decisions/08-hardening.md#d-81-machine-readable---json-output-for-check-and-replay) | Machine-readable `--json` output for check and replay |

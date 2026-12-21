@@ -143,6 +143,12 @@ Exit codes: `0` no failing world found; `1` failing world found (`DEPENDS ON FIL
 `2` tool, workload, or usage error (no traceback for user mistakes); `130` interrupted with Ctrl-C. Text that comes
 from your code, such as an exception message, is escaped to printable ASCII, so it cannot imitate a verdict line.
 
+For CI, add `--json` to `check` or `replay` for one sorted-key ASCII JSON object on stdout (errors also go to stderr):
+
+```text
+$ python -m blackoutpy check examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}' --json   # exit 1
+```
+
 ## What it checks
 
 Two properties, on every crash point:
@@ -245,7 +251,7 @@ The rules are written down in [docs/MODEL.md](docs/MODEL.md) before any code exi
 <!-- BEGIN stats-block -->
 | measure | value | source |
 | --- | --- | --- |
-| Test methods | 313 | `tests/` |
+| Test methods | 316 | `tests/` |
 | Hostile and edge-case inputs | 63 | `hostile/` |
 | Golden savers with hand-checked verdicts | 9 | `tests/golden_verdicts.json` |
 | Random logs compared with the second enumerator | 5000 | `evidence/ref_diff_full.json` |

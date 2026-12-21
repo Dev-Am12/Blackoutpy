@@ -15,6 +15,7 @@ from blackoutpy.enumerate import DEFAULT_SEED
 from blackoutpy.errors import EQUAL_OLD_NEW_MSG, BlackoutpyError, UsageError
 from blackoutpy.explore import explore
 from blackoutpy.faults import parse_fsync_fail
+from blackoutpy import jsonout
 from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, validate_timeout
 from blackoutpy.replay import replay
 from blackoutpy.report import sanitize_text
@@ -202,6 +203,30 @@ def _load_gallery(gallery_path):
     return _load_module_from_file(str(gallery_path))
 
 
+def _write_json_stdout(text):
+    buf = getattr(sys.stdout, "buffer", None)
+    if buf is not None:
+        buf.write(text.encode("ascii"))
+        buf.flush()
+    else:
+        sys.stdout.write(text)
+
+
+def _write_report_output(report, args):
+    if args.json:
+        output = jsonout.format_report(report)
+        _write_json_stdout(output)
+    else:
+        output = report.text
+        sys.stdout.write(output)
+    if args.out is not None:
+        try:
+            Path(args.out).write_text(output, encoding="utf-8", newline="\n")
+        except OSError as exc:
+            raise UsageError(f"could not write --out file {args.out!r}: {exc.strerror}") from None
+    return report.exit_code
+
+
 def _cmd_check(args):
     before_user_mods = {k for k in sys.modules if k.startswith("_blackoutpy_user_")}
     try:
@@ -232,13 +257,7 @@ def _cmd_check(args):
         for k in list(sys.modules):
             if k.startswith("_blackoutpy_user_") and k not in before_user_mods:
                 sys.modules.pop(k, None)
-    sys.stdout.write(report.text)
-    if args.out is not None:
-        try:
-            Path(args.out).write_text(report.text, encoding="utf-8", newline="\n")
-        except OSError as exc:
-            raise UsageError(f"could not write --out file {args.out!r}: {exc.strerror}") from None
-    return report.exit_code
+    return _write_report_output(report, args)
 
 
 def _cmd_replay(args):
@@ -255,13 +274,7 @@ def _cmd_replay(args):
         for k in list(sys.modules):
             if k.startswith("_blackoutpy_user_") and k not in before_user_mods:
                 sys.modules.pop(k, None)
-    sys.stdout.write(report.text)
-    if args.out is not None:
-        try:
-            Path(args.out).write_text(report.text, encoding="utf-8", newline="\n")
-        except OSError as exc:
-            raise UsageError(f"could not write --out file {args.out!r}: {exc.strerror}") from None
-    return report.exit_code
+    return _write_report_output(report, args)
 
 
 def _cmd_demo(gallery_path):
@@ -423,6 +436,7 @@ def _add_check_parser(sub):
         "--timeout", type=float, default=DEFAULT_WORKLOAD_TIMEOUT, metavar="SECONDS",
         help="Wall-clock limit per workload run (checks get 4x; default: 30).",
     )
+    p_check.add_argument("--json", action="store_true", help="Emit one JSON object on stdout.")
     p_check.add_argument("--out", default=None, metavar="FILE", help="Also write the report to FILE.")
 
 
@@ -449,6 +463,7 @@ def _add_replay_parser(sub):
         "--timeout", type=float, default=DEFAULT_WORKLOAD_TIMEOUT, metavar="SECONDS",
         help="Wall-clock limit per workload run (checks get 4x; default: 30).",
     )
+    p_replay.add_argument("--json", action="store_true", help="Emit one JSON object on stdout.")
     p_replay.add_argument("--out", default=None, metavar="FILE", help="Also write the output to FILE.")
 
 
@@ -512,9 +527,11 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
         return 2
     gal_path = DEFAULT_GALLERY_PATH if gallery_path is None else gallery_path
     gold_path = DEFAULT_GOLDEN_PATH if golden_path is None else golden_path
+    json_mode = "--json" in raw_args and raw_args[0] in ("check", "replay")
 
     try:
         args = parser.parse_args(raw_args)
+        json_mode = bool(getattr(args, "json", False))
         if args.command == "check":
             rc = _cmd_check(args)
         elif args.command == "replay":
@@ -535,7 +552,10 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
         _silence_broken_pipe()
         return 0
     except BlackoutpyError as exc:
-        sys.stderr.write(f"blackoutpy: error: {sanitize_text(exc)}\n")
+        safe_msg = sanitize_text(exc)
+        sys.stderr.write(f"blackoutpy: error: {safe_msg}\n")
+        if json_mode:
+            _write_json_stdout(jsonout.format_error(safe_msg, exit_code=exc.exit_code))
         return exc.exit_code
     except Exception as exc:
         if _is_broken_pipe(exc):
@@ -543,5 +563,8 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
             return 0
         if os.environ.get("BLACKOUTPY_DEBUG") == "1":
             raise
-        sys.stderr.write(f"blackoutpy: internal error: {type(exc).__name__}: {sanitize_text(exc)}\n")
+        msg = f"internal error: {type(exc).__name__}: {sanitize_text(exc)}"
+        sys.stderr.write(f"blackoutpy: {msg}\n")
+        if json_mode:
+            _write_json_stdout(jsonout.format_error(msg, exit_code=2))
         return 2
