@@ -19,7 +19,7 @@ from blackoutpy import jsonout
 from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT, validate_timeout
 from blackoutpy.replay import replay
 from blackoutpy.report import sanitize_text
-from blackoutpy.saver import check_saver
+from blackoutpy.saver import check_saver, validate_setup_name
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
@@ -227,6 +227,24 @@ def _write_report_output(report, args):
     return report.exit_code
 
 
+def _load_setup_files(specs):
+    if not specs:
+        return None
+    loaded = {}
+    for spec in specs:
+        if "=" not in spec:
+            raise UsageError(f"invalid --setup-file {spec!r}; expected NAME=PATH")
+        name, raw_path = spec.split("=", 1)
+        validate_setup_name(name)
+        if name in loaded:
+            raise UsageError(f"duplicate --setup-file name {name!r}")
+        try:
+            loaded[name] = Path(raw_path).read_bytes()
+        except OSError as exc:
+            raise UsageError(f"could not read --setup-file {raw_path!r}: {exc.strerror or exc}") from None
+    return loaded
+
+
 def _cmd_check(args):
     before_user_mods = {k for k in sys.modules if k.startswith("_blackoutpy_user_")}
     try:
@@ -239,6 +257,7 @@ def _cmd_check(args):
         fsync_fail = parse_fsync_fail(args.fsync_fail)
         if args.barriers and fsync_fail is not None:
             raise UsageError("--barriers cannot be combined with --fsync-fail")
+        setup_files = _load_setup_files(args.setup_file)
         report = check_saver(
             save_fn,
             load_fn,
@@ -252,6 +271,7 @@ def _cmd_check(args):
             fsync_fail=fsync_fail,
             barriers=args.barriers,
             materialize=args.materialize,
+            setup_files=setup_files,
         )
     finally:
         for k in list(sys.modules):
@@ -267,8 +287,10 @@ def _cmd_replay(args):
         old_val = _load_json_value(args.old, args.old_file, "--old", "--old-file")
         new_val = _load_json_value(args.new, args.new_file, "--new", "--new-file")
         timeout = validate_timeout(args.timeout, flag="--timeout")
+        setup_files = _load_setup_files(args.setup_file)
         report = replay(
-            args.token, save_fn, load_fn, old_val, new_val, order=args.order, timeout=timeout
+            args.token, save_fn, load_fn, old_val, new_val,
+            order=args.order, timeout=timeout, setup_files=setup_files,
         )
     finally:
         for k in list(sys.modules):
@@ -436,6 +458,10 @@ def _add_check_parser(sub):
         "--timeout", type=float, default=DEFAULT_WORKLOAD_TIMEOUT, metavar="SECONDS",
         help="Wall-clock limit per workload run (checks get 4x; default: 30).",
     )
+    p_check.add_argument(
+        "--setup-file", action="append", default=[], metavar="NAME=PATH",
+        help="Place PATH's bytes at data/NAME before save(old) runs (repeatable).",
+    )
     p_check.add_argument("--json", action="store_true", help="Emit one JSON object on stdout.")
     p_check.add_argument("--out", default=None, metavar="FILE", help="Also write the report to FILE.")
 
@@ -462,6 +488,10 @@ def _add_replay_parser(sub):
     p_replay.add_argument(
         "--timeout", type=float, default=DEFAULT_WORKLOAD_TIMEOUT, metavar="SECONDS",
         help="Wall-clock limit per workload run (checks get 4x; default: 30).",
+    )
+    p_replay.add_argument(
+        "--setup-file", action="append", default=[], metavar="NAME=PATH",
+        help="Place PATH's bytes at data/NAME before save(old) runs (repeatable).",
     )
     p_replay.add_argument("--json", action="store_true", help="Emit one JSON object on stdout.")
     p_replay.add_argument("--out", default=None, metavar="FILE", help="Also write the output to FILE.")

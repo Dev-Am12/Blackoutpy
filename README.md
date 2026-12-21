@@ -113,7 +113,7 @@ python -m blackoutpy check my_saver.py:save load --old '{"a": 1}' --new '{"a": 2
 
 A saver that updates an existing file in place (`r+b`, or renaming the old file to `.bak` first) works too. When
 `save(old)` finds no file on the empty disk, Blackoutpy starts again from an empty `data/state.json`, runs `save(old)`
-twice, and says so on a `setup:` line. A saver that needs real earlier content is not handled, and exits 2 saying why.
+twice, and says so on a `setup:` line. If it needs real earlier content, pass `--setup-file NAME=PATH` (repeatable).
 
 The same call on a gallery saver, which you can run right now:
 
@@ -251,7 +251,7 @@ The rules are written down in [docs/MODEL.md](docs/MODEL.md) before any code exi
 <!-- BEGIN stats-block -->
 | measure | value | source |
 | --- | --- | --- |
-| Test methods | 316 | `tests/` |
+| Test methods | 320 | `tests/` |
 | Hostile and edge-case inputs | 63 | `hostile/` |
 | Golden savers with hand-checked verdicts | 9 | `tests/golden_verdicts.json` |
 | Random logs compared with the second enumerator | 5000 | `evidence/ref_diff_full.json` |

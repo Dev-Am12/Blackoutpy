@@ -2,6 +2,7 @@
 
 from dataclasses import replace as _replace
 import inspect
+import ntpath
 import os
 
 from blackoutpy.enumerate import DEFAULT_MAX_STATES, DEFAULT_SEED
@@ -195,6 +196,38 @@ def _validate_check_args(timeout, fsync_fail, barriers, materialize, old, new):
     return workload_timeout, checks_timeout, resolved_ff
 
 
+def validate_setup_name(name):
+    """Validate a single --setup-file NAME (no separators, dot segments, or drive letters)."""
+    if (
+        not isinstance(name, str)
+        or not name
+        or name in (".", "..")
+        or "/" in name
+        or "\\" in name
+        or "\x00" in name
+        or ntpath.splitdrive(name)[0]
+    ):
+        raise UsageError(
+            f"invalid setup file name {name!r}; pass a single file name with no separators or drive letters"
+        )
+    return name
+
+
+def normalize_setup_files(setup_files):
+    """Validate a setup_files mapping and return (vfs_files_dict_or_None, sorted_names)."""
+    if not setup_files:
+        return None, ()
+    if not isinstance(setup_files, dict):
+        raise UsageError("setup_files must be a dict mapping file names to bytes")
+    initial = {}
+    for name, data in setup_files.items():
+        validate_setup_name(name)
+        if not isinstance(data, (bytes, bytearray)):
+            raise UsageError(f"setup file {name!r} must have bytes content")
+        initial[f"data/{name}"] = bytes(data)
+    return initial, tuple(sorted(setup_files.keys()))
+
+
 def _record_old_state_once(run_fn, save, load, old, files, workload_timeout, checks_timeout, seed):
     old_run = run_recorded(
         run_fn, dirs=["data"], files=files, funcs=(save, load), timeout=workload_timeout, seed=seed
@@ -206,7 +239,12 @@ def _record_old_state_once(run_fn, save, load, old, files, workload_timeout, che
     return base_dirs, base_files
 
 
-def _record_old_state(save, load, old, resolved_order, order_source, workload_timeout, checks_timeout, seed):
+def _record_old_state(
+    save, load, old, resolved_order, order_source, workload_timeout, checks_timeout, seed,
+    *, setup_files=None,
+):
+    initial_files, setup_names = normalize_setup_files(setup_files)
+
     def _run_old(root):
         _call_save(save, os.path.join(root, "data", "state.json"), old, resolved_order)
 
@@ -217,13 +255,13 @@ def _record_old_state(save, load, old, resolved_order, order_source, workload_ti
 
     try:
         base_dirs, base_files = _record_old_state_once(
-            _run_old, save, load, old, None, workload_timeout, checks_timeout, seed
+            _run_old, save, load, old, initial_files, workload_timeout, checks_timeout, seed
         )
         return base_dirs, base_files, False
     except WorkloadError as exc:
         if order_source == "default" and isinstance(exc.__cause__, TypeError):
             raise UsageError(f"{exc}; {_DISAGREE_TAIL}") from exc.__cause__
-        if not isinstance(exc.__cause__, FileNotFoundError):
+        if setup_names or not isinstance(exc.__cause__, FileNotFoundError):
             raise
         try:
             base_dirs, base_files = _record_old_state_once(
@@ -315,6 +353,7 @@ def _finalize_report(cfg, result, *, fsync_info=None, barrier_info=None):
         cfg["loader_name"], cfg["old"], result, fsync_info=fsync_info, barrier_info=barrier_info,
         materialize_requested=cfg["materialize"] is not None,
         setup_retry=cfg["setup_retry"],
+        setup_files=cfg["setup_names"],
     )
     if cfg["materialize"] is not None and report.failing_worlds:
         materialize_report(cfg["materialize"], report)
@@ -355,12 +394,13 @@ def _run_clean_save(save, load, new, base_dirs, base_files, cfg):
 def check_saver(
     save, load, old, new, *, order=None, model="both", torn=False, seed=DEFAULT_SEED,
     max_states=DEFAULT_MAX_STATES, timeout=DEFAULT_WORKLOAD_TIMEOUT,
-    fsync_fail=None, barriers=False, materialize=None,
+    fsync_fail=None, barriers=False, materialize=None, setup_files=None,
 ):
     """Check atomicity and durability of save/load across power cuts and return a Report."""
     workload_timeout, checks_timeout, resolved_ff = _validate_check_args(
         timeout, fsync_fail, barriers, materialize, old, new
     )
+    _, setup_names = normalize_setup_files(setup_files)
     resolved_order, order_source, params_text = _detect_order(save, order)
     cfg = {
         "model": model, "torn": torn, "seed": seed, "max_states": max_states,
@@ -368,10 +408,11 @@ def check_saver(
         "resolved_ff": resolved_ff, "barriers": barriers, "materialize": materialize,
         "save_name": getattr(save, "__name__", repr(save)), "loader_name": getattr(load, "__name__", repr(load)),
         "params_text": params_text, "resolved_order": resolved_order, "order_source": order_source,
-        "old": old, "new": new,
+        "old": old, "new": new, "setup_names": setup_names,
     }
     base_dirs, base_files, setup_retry = _record_old_state(
-        save, load, old, resolved_order, order_source, workload_timeout, checks_timeout, seed
+        save, load, old, resolved_order, order_source, workload_timeout, checks_timeout, seed,
+        setup_files=setup_files,
     )
     cfg["setup_retry"] = setup_retry
     run_main, clean_run, clean_observes = _run_clean_save(save, load, new, base_dirs, base_files, cfg)
