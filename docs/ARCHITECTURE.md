@@ -35,7 +35,7 @@ All modules are in `blackoutpy/` and use only the standard library ([D-01](decis
 
 | Layer | Module | Role |
 | --- | --- | --- |
-| Front door | `cli.py`, `cli_args.py` | `check`, `replay`, `demo` and `corpus` commands; argument parsers; exit codes 0, 1, 2 |
+| Front door | `cli.py`, `cli_args.py`, `json_input.py` | `check`, `replay`, `demo`, `corpus`; exit codes 0, 1, 2, 3 |
 | | `saver.py` | `check_saver()`: runs old and new saves, argument-order detection, sanity checks |
 | | `explore.py`, `checks.py` | Property exploration with pruning; built-in check factories |
 | | `report.py`, `replay.py`, `jsonout.py`, `emit.py` | Deterministic reports and `bp1.` tokens; replay; `--json`; `--emit-test` |

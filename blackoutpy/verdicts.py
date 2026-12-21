@@ -128,3 +128,12 @@ def combine(strict, relaxed):
         total_worlds_checked=total_checked,
         total_world_count=total_count,
     )
+
+
+def exit_code_for_verdicts(verdicts):
+    """Return 1 on any failure, 3 on any sampled/non-exhaustive non-failure, else 0."""
+    if any(rec.failing_verdict is not None for rec in verdicts.values()):
+        return 1
+    if any(not rec.exhaustive or rec.status == "NO FAILURE FOUND" for rec in verdicts.values()):
+        return 3
+    return 0

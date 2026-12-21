@@ -193,3 +193,4 @@ File: [`docs/decisions/08-hardening.md`](docs/decisions/08-hardening.md)
 | [D-90](docs/decisions/08-hardening.md#d-90-always-emit-tears-for-torn-replay-worlds-and-preserve-best-shrink-result-at-cap) | Emit `tears` on torn worlds, keep best shrink at cap, and answer `os.path.*` for virtual fds |
 | [D-91](docs/decisions/08-hardening.md#d-91-align-emit-test-wording-regular-file-setup-checks-and-api-size-caps) | Align emit-test wording, regular-file setup checks, and API size caps |
 | [D-92](docs/decisions/08-hardening.md#d-92-reject-excessively-nested-cli-json-before-calling-jsonloads) | Reject excessively nested CLI JSON before calling `json.loads()` |
+| [D-93](docs/decisions/08-hardening.md#d-93-exit-code-3-for-inconclusive-sampled-runs-and-clireplayemit-hardening) | Exit code `3` for inconclusive sampled runs and CLI/replay/emit hardening |

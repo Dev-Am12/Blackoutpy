@@ -74,7 +74,7 @@ class ExploreTests(unittest.TestCase):
         self.assertFalse(verdict.exhaustive)
         self.assertIn("NO FAILURE FOUND", verdict.text)
         self.assertNotIn("SAFE", verdict.text)
-        self.assertEqual(res.exit_code, 0)
+        self.assertEqual(res.exit_code, 3)
 
     def test_blackoutpy_error_in_check_propagates(self):
         """Ensure BlackoutpyError raised inside check() propagates as a tool error."""

@@ -235,13 +235,26 @@ def render_emitted_test(
 
 
 def write_emitted_test(target_path, content):
-    """Write emitted unittest source as UTF-8 LF without overwriting existing files."""
-    validate_emit_path(target_path)
+    """Write emitted unittest source exclusively as UTF-8 LF without overwriting."""
+    if not isinstance(target_path, str) or not target_path.strip():
+        raise UsageError("emit-test: output path must not be empty")
     out = Path(target_path)
+    created = False
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(content, encoding="utf-8", newline="\n")
+        with open(out, "x", encoding="utf-8", newline="\n") as fh:
+            created = True
+            fh.write(content)
+    except FileExistsError:
+        raise UsageError(
+            f"emit-test: {target_path} already exists; choose a new file path"
+        ) from None
     except OSError as exc:
+        if created:
+            try:
+                out.unlink(missing_ok=True)
+            except OSError:
+                pass
         raise UsageError(
             f"emit-test: could not write {target_path!r}: {exc.strerror or exc}"
         ) from None

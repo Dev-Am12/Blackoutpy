@@ -100,6 +100,9 @@ below against the committed evidence files.
 
 Write a `save` and a `load`, then pass the old and the new value as JSON. `my_saver.py` stands for your own file:
 
+**Blackoutpy is a correctness-testing tool, not a security sandbox. Only run trusted saver and loader code. It does not
+safely isolate arbitrary untrusted Python programs.**
+
 ```python
 import json
 
@@ -144,9 +147,10 @@ Replay any printed `bp1.` token against the same saver and inputs (exit `1` when
 python -m blackoutpy replay <token> examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}'
 ```
 
-Exit codes: `0` no failing world found; `1` failing world found (`DEPENDS ON FILESYSTEM` counts as `1`);
-`2` tool, workload, or usage error (no traceback for user mistakes); `130` interrupted with Ctrl-C. Text that comes
-from your code, such as an exception message, is escaped to printable ASCII, so it cannot imitate a verdict line.
+Exit codes: `0` exhaustive pass with no failing world; `1` failing world found (`DEPENDS ON FILESYSTEM` counts as `1`);
+`2` tool, workload, or usage error (no traceback for user mistakes); `3` inconclusive (sampled search found no failure,
+not a proof); `130` interrupted with Ctrl-C. Text that comes from your code, such as an exception message, is escaped to
+printable ASCII, so it cannot imitate a verdict line.
 
 For CI, add `--json` to `check` or `replay` for one sorted-key ASCII JSON object on stdout (errors also go to stderr):
 
@@ -265,7 +269,7 @@ The rules are written down in [docs/MODEL.md](docs/MODEL.md) before any code exi
 <!-- BEGIN stats-block -->
 | measure | value | source |
 | --- | --- | --- |
-| Test methods | 376 | `tests/` |
+| Test methods | 384 | `tests/` |
 | Hostile and edge-case inputs | 63 | `hostile/` |
 | Golden savers with hand-checked verdicts | 9 | `tests/golden_verdicts.json` |
 | Random logs compared with the second enumerator | 5000 | `evidence/ref_diff_full.json` |

@@ -45,7 +45,7 @@ $ python -m unittest discover -s tests   # exit 0
 
 ## Try to break it
 
-Exit codes: `0` nothing failed, `1` a failing state was found, `2` a usage or tool error (one line, no traceback).
+Exit codes: `0` exhaustive pass, `1` failure found, `2` usage or tool error (no traceback), `3` inconclusive (sampled).
 Refused calls exit `2` with a clear message; an in-place saver is simply checked:
 
 ```text

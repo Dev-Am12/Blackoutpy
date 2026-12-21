@@ -16,7 +16,7 @@ from blackoutpy.cli_args import build_parser
 from blackoutpy.errors import EQUAL_OLD_NEW_MSG, BlackoutpyError, UsageError
 from blackoutpy.explore import explore
 from blackoutpy.faults import parse_fsync_fail
-from blackoutpy.json_input import parse_json_text
+from blackoutpy.json_input import load_json_value as _load_json_value
 from blackoutpy.limits import validate_timeout
 from blackoutpy.replay import replay
 from blackoutpy.report import sanitize_text
@@ -123,22 +123,6 @@ def _check_arity(func, func_name, expected_count, role):
         ) from None
 
 
-def _parse_json_arg(raw, flag):
-    return parse_json_text(raw, error_prefix=f"invalid JSON for {flag}: {raw!r}")
-
-
-def _load_json_value(raw, file_path, flag, file_flag):
-    if raw is not None:
-        return _parse_json_arg(raw, flag)
-    try:
-        text = Path(file_path).read_text(encoding="utf-8")
-    except OSError as exc:
-        raise UsageError(f"could not read {file_flag} file {file_path!r}: {exc.strerror}") from None
-    except UnicodeDecodeError as exc:
-        raise UsageError(f"could not decode {file_flag} file {file_path!r} as UTF-8: {exc.reason}") from None
-    return parse_json_text(text, error_prefix=f"invalid JSON in {file_flag} file {file_path!r}")
-
-
 def _split_spec(spec):
     if ":" not in spec:
         return None
@@ -170,7 +154,6 @@ def _resolve_save_and_load(save_spec, load_spec):
     else:
         load_left, load_name, load_mod = save_left, load_spec, save_mod
     load_fn = _get_function(load_mod, load_left, load_name)
-
     _check_arity(save_fn, save_name, 2, "save")
     _check_arity(load_fn, load_name, 1, "load")
     return save_fn, load_fn
@@ -191,20 +174,37 @@ def _write_json_stdout(text):
         sys.stdout.write(text)
 
 
+def _handle_stdout_oserror(exc, pipe_rc):
+    if _is_broken_pipe(exc):
+        _silence_broken_pipe()
+        return pipe_rc
+    sys.stderr.write(f"blackoutpy: error: could not write output: {sanitize_text(exc.strerror or exc)}\n")
+    return 2
+
+
+def _emit_error_json(safe_msg, exit_code):
+    try:
+        _write_json_stdout(jsonout.format_error(safe_msg, exit_code=exit_code))
+    except OSError as exc:
+        _handle_stdout_oserror(exc, exit_code)
+
+
 def _write_report_output(report, args, *, extra_line=None):
-    if args.json:
-        output = jsonout.format_report(report)
-    else:
-        output = report.text + (f"{extra_line}\n" if extra_line else "")
+    output = jsonout.format_report(report) if args.json else report.text + (f"{extra_line}\n" if extra_line else "")
     if args.out is not None:
         try:
             Path(args.out).write_text(output, encoding="utf-8", newline="\n")
         except OSError as exc:
             raise UsageError(f"could not write --out file {args.out!r}: {exc.strerror}") from None
-    if args.json:
-        _write_json_stdout(output)
-    else:
-        sys.stdout.write(output)
+    try:
+        if args.json:
+            _write_json_stdout(output)
+            if extra_line:
+                sys.stderr.write(f"{extra_line}\n")
+        else:
+            sys.stdout.write(output)
+    except OSError as exc:
+        return _handle_stdout_oserror(exc, 0)
     return report.exit_code
 
 
@@ -436,7 +436,7 @@ def _silence_broken_pipe():
 
 
 def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
-    """Run the Blackoutpy CLI and return exit code 0, 1, or 2."""
+    """Run the Blackoutpy CLI and return exit code 0, 1, 2, or 3."""
     _reconfigure_stdio()
     parser = _build_parser()
     raw_args = sys.argv[1:] if argv is None else list(argv)
@@ -477,7 +477,7 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
         safe_msg = sanitize_text(exc)
         sys.stderr.write(f"blackoutpy: error: {safe_msg}\n")
         if json_mode:
-            _write_json_stdout(jsonout.format_error(safe_msg, exit_code=exc.exit_code))
+            _emit_error_json(safe_msg, exc.exit_code)
         return exc.exit_code
     except Exception as exc:
         if _is_broken_pipe(exc):
@@ -488,5 +488,5 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
         msg = f"internal error: {type(exc).__name__}: {sanitize_text(exc)}"
         sys.stderr.write(f"blackoutpy: {msg}\n")
         if json_mode:
-            _write_json_stdout(jsonout.format_error(msg, exit_code=2))
+            _emit_error_json(msg, 2)
         return 2

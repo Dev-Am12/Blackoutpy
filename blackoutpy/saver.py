@@ -28,6 +28,7 @@ from blackoutpy.limits import (
 from blackoutpy.materialize import materialize_report, validate_materialize_dir
 from blackoutpy.observe import ReadTrap
 from blackoutpy.report import build_saver_report, shorten
+from blackoutpy.verdicts import exit_code_for_verdicts
 from blackoutpy.session import ack, activate, run_recorded
 from blackoutpy.vfs import MAX_FILE_SIZE, MAX_TOTAL_WRITTEN
 
@@ -349,7 +350,7 @@ def _run_each_fsync_report(clean_run, clean_observes, run_main, base_dirs, base_
         rows.append((call_idx, rel_path, fault_res.verdicts["ATOMICITY"].text, fault_res.verdicts["DURABILITY"].text))
         _update_worst_verdicts(prop_results, fault_res, call_idx)
     combined_verdicts = {prop: prop_results[prop][1] for prop in ("ATOMICITY", "DURABILITY")}
-    exit_code = 1 if any(r.failing_verdict is not None for r in combined_verdicts.values()) else 0
+    exit_code = exit_code_for_verdicts(combined_verdicts)
     combined_res = _replace(clean_res, verdicts=combined_verdicts, exit_code=exit_code)
     fsync_info = {"mode": "each", "total": total_calls, "rows": rows, "prop_results": prop_results}
     return _finalize_report(cfg, combined_res, fsync_info=fsync_info)
