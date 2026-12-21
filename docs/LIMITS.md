@@ -89,6 +89,9 @@ another way, such as through `_sqlite3`.
 
 ## Caps, time limits and determinism
 
+- CLI JSON inputs (`--old`, `--new`, `--old-file`, and `--new-file`) are limited to a container nesting depth of 128
+  (`{}` and `[]`, ignoring brackets inside strings). Deeper input is rejected before `json.loads()` and before the
+  user's `save()` or `load()` runs, exiting with code 2.
 - A single file is capped at 64 MiB, the total written payload per run at 16 MiB and the recorded calls per run at
   100,000. Exceeding a cap raises `UnsupportedCallError`.
 - A watchdog stops each workload run after 30 seconds and each property's checks after 120 seconds (`--timeout SECONDS`

@@ -322,6 +322,106 @@ class Phase8CorrectnessTests(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertIn("invalid JSON for --old", err.getvalue())
             self.assertNotIn("internal error", err.getvalue())
+            self.assertNotIn("workload raised", err.getvalue())
+
+    def test_deep_json_rejected_before_decoder_even_if_parser_accepts_it(self):
+        """Simulate a parser that accepts deep JSON and confirm rejection before json.loads."""
+        deep_obj = 0
+        for _ in range(1000):
+            deep_obj = [deep_obj]
+        raw = "[" * 1000 + "]" * 1000
+        err = io.StringIO()
+        real_loads = json.loads
+
+        def accepting_loads(text, *args, **kwargs):
+            if text == raw:
+                return deep_obj
+            return real_loads(text, *args, **kwargs)
+
+        with mock.patch.object(json, "loads", side_effect=accepting_loads) as mock_loads:
+            with mock.patch.object(cli, "check_saver", side_effect=AssertionError("must not run")) as mock_check:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    rc = cli.main([
+                        "check", "examples/gallery.py:s1_save", "load",
+                        "--old", raw, "--new", "2",
+                    ])
+        self.assertEqual(rc, 2)
+        self.assertNotIn(mock.call(raw), mock_loads.call_args_list)
+        mock_check.assert_not_called()
+        self.assertIn("invalid JSON for --old", err.getvalue())
+        self.assertNotIn("internal error", err.getvalue())
+        self.assertNotIn("workload raised", err.getvalue())
+
+    def test_json_nesting_boundaries_and_string_escapes(self):
+        """Accept nesting at MAX_JSON_NESTING, reject above it, and ignore string braces/escapes."""
+        from blackoutpy.json_input import MAX_JSON_NESTING, check_json_nesting, parse_json_text
+
+        at_limit_arr = "[" * MAX_JSON_NESTING + "1" + "]" * MAX_JSON_NESTING
+        over_limit_arr = "[" * (MAX_JSON_NESTING + 1) + "1" + "]" * (MAX_JSON_NESTING + 1)
+        check_json_nesting(at_limit_arr)
+        with self.assertRaises(ValueError):
+            check_json_nesting(over_limit_arr)
+
+        pairs = MAX_JSON_NESTING // 2
+        mixed_ok = '{"a":[' * pairs + "0" + "]}" * pairs
+        if MAX_JSON_NESTING % 2:
+            mixed_ok = "[" + mixed_ok + "]"
+        check_json_nesting(mixed_ok)
+        with self.assertRaises(ValueError):
+            check_json_nesting("[" + mixed_ok + "]")
+
+        string_braces = '{"k": "' + "{[" * 200 + "]}" * 200 + '"}'
+        self.assertEqual(len(parse_json_text(string_braces, error_prefix="invalid JSON")["k"]), 800)
+
+        escaped_quote_ok = '{"k": "a\\\\\\"b' + "{" * 200 + "}" * 200 + '"}'
+        self.assertIn("a", parse_json_text(escaped_quote_ok, error_prefix="invalid JSON")["k"])
+
+        escaped_backslash_ok = '["\\\\\\\\"' + "," + "[" * (MAX_JSON_NESTING - 1) + "]" * (MAX_JSON_NESTING - 1) + "]"
+        check_json_nesting(escaped_backslash_ok)
+        escaped_backslash_over = '["\\\\\\\\"' + "," + "[" * MAX_JSON_NESTING + "]" * MAX_JSON_NESTING + "]"
+        with self.assertRaises(ValueError):
+            check_json_nesting(escaped_backslash_over)
+
+        shallow_long = json.dumps({"payload": "x" * 2000})
+        self.assertEqual(len(parse_json_text(shallow_long, error_prefix="invalid JSON")["payload"]), 2000)
+
+    def test_json_nesting_checked_for_all_cli_flags(self):
+        """--old, --new, --old-file, and --new-file all reject deep JSON before json.loads."""
+        raw = "[" * 129 + "]" * 129
+        deep_obj = 0
+        for _ in range(129):
+            deep_obj = [deep_obj]
+        real_loads = json.loads
+
+        def accepting_loads(text, *args, **kwargs):
+            if text == raw:
+                return deep_obj
+            return real_loads(text, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            deep_file = Path(tmp) / "deep.json"
+            deep_file.write_text(raw, encoding="utf-8")
+            cases = (
+                (["--old", raw, "--new", "2"], "invalid JSON for --old"),
+                (["--old", "1", "--new", raw], "invalid JSON for --new"),
+                (["--old-file", str(deep_file), "--new", "2"], "invalid JSON in --old-file"),
+                (["--old", "1", "--new-file", str(deep_file)], "invalid JSON in --new-file"),
+            )
+            for flags, expected_prefix in cases:
+                with self.subTest(expected=expected_prefix):
+                    err = io.StringIO()
+                    with mock.patch.object(json, "loads", side_effect=accepting_loads) as mock_loads:
+                        with mock.patch.object(
+                            cli, "check_saver", side_effect=AssertionError("must not run")
+                        ) as mock_check:
+                            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                                rc = cli.main(["check", "examples/gallery.py:s1_save", "load", *flags])
+                    self.assertEqual(rc, 2)
+                    self.assertNotIn(mock.call(raw), mock_loads.call_args_list)
+                    mock_check.assert_not_called()
+                    self.assertIn(expected_prefix, err.getvalue())
+                    self.assertNotIn("internal error", err.getvalue())
+                    self.assertNotIn("workload raised", err.getvalue())
 
     def test_8_2_6_barrier_report_early_and_normal_keys_match(self):
         """barrier_report returns identical dict keys on early UNSAFE return and normal return."""

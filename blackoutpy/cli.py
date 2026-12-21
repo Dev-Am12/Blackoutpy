@@ -16,6 +16,7 @@ from blackoutpy.cli_args import build_parser
 from blackoutpy.errors import EQUAL_OLD_NEW_MSG, BlackoutpyError, UsageError
 from blackoutpy.explore import explore
 from blackoutpy.faults import parse_fsync_fail
+from blackoutpy.json_input import parse_json_text
 from blackoutpy.limits import validate_timeout
 from blackoutpy.replay import replay
 from blackoutpy.report import sanitize_text
@@ -123,10 +124,7 @@ def _check_arity(func, func_name, expected_count, role):
 
 
 def _parse_json_arg(raw, flag):
-    try:
-        return json.loads(raw)
-    except (ValueError, RecursionError) as exc:
-        raise UsageError(f"invalid JSON for {flag}: {raw!r} ({getattr(exc, 'msg', exc)})") from None
+    return parse_json_text(raw, error_prefix=f"invalid JSON for {flag}: {raw!r}")
 
 
 def _load_json_value(raw, file_path, flag, file_flag):
@@ -138,10 +136,7 @@ def _load_json_value(raw, file_path, flag, file_flag):
         raise UsageError(f"could not read {file_flag} file {file_path!r}: {exc.strerror}") from None
     except UnicodeDecodeError as exc:
         raise UsageError(f"could not decode {file_flag} file {file_path!r} as UTF-8: {exc.reason}") from None
-    try:
-        return json.loads(text)
-    except (ValueError, RecursionError) as exc:
-        raise UsageError(f"invalid JSON in {file_flag} file {file_path!r} ({getattr(exc, 'msg', exc)})") from None
+    return parse_json_text(text, error_prefix=f"invalid JSON in {file_flag} file {file_path!r}")
 
 
 def _split_spec(spec):

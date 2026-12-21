@@ -161,3 +161,14 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
   - Hard-coding CPython's `NaN` error string in `determinism._sleep`: rejected because delegating to `real_sleep(secs)` stays exact across Python versions and hosts.
   - Checking `--setup-file` only in the CLI: rejected because direct Python API callers of `check_saver()` and `replay()` must obey the same `Vfs` caps.
 - **Consequences:** CLI and Python API enforce consistent validation, emitted loaders clean up failed imports, and `barrier_report` always returns the same key set.
+
+## D-92: Reject excessively nested CLI JSON before calling json.loads()
+
+- **Decision:** Add `blackoutpy/json_input.py` with `MAX_JSON_NESTING = 128`, an iterative scanner `check_json_nesting()`, and `parse_json_text()`. Route `--old`, `--new`, `--old-file`, and `--new-file` through `parse_json_text()` in `blackoutpy/cli.py`, preserving `ValueError` and `RecursionError` handling around `json.loads()` and keeping the existing invalid-JSON `UsageError` prefixes.
+- **Context:** On Python 3.14, CPython's JSON parser can accept deeply nested JSON (such as 100,000 nested arrays) on some runners without raising `RecursionError`, letting the object reach `save()` (`json.dumps`) or `_sanity_load()` (equality comparison), where stack overflow occurs in different places across Ubuntu and macOS.
+- **Alternatives rejected:**
+  - Catching `RecursionError` only around `json.loads()`: rejected because a parser that accepts deep input lets the overflow happen downstream in user code or comparison.
+  - Catching every `RecursionError` in `cli.main()` and relabelling it as invalid JSON: rejected because it would misattribute genuine recursion errors from checked save/load code.
+  - Increasing Python's recursion limit: rejected because stack limits depend on the host OS and C stack size and cannot guarantee portability.
+  - Enforcing a small character-count cap on CLI JSON: rejected because shallow valid JSON payloads may legitimately be large.
+- **Consequences:** Deeply nested CLI JSON is rejected deterministically with exit code 2 across all Python versions and operating systems before `json.loads()` or user code executes.
