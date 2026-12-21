@@ -1,0 +1,112 @@
+# Decisions: Interception and refusal
+
+What the tool intercepts, what it models, what it refuses, and the guards that stop a real write from slipping through. Part of the [decision index](../../DECISIONS.md).
+
+## Contents
+
+- [D-39: Record deliberate tool errors per session so swallowed refusals fail loudly](#d-39-record-deliberate-tool-errors-per-session-so-swallowed-refusals-fail-loudly)
+- [D-40: Model os.truncate, os.ftruncate, and POSIX os.pread/os.pwrite](#d-40-model-ostruncate-osftruncate-and-posix-ospreadospwrite)
+- [D-41: Refuse os.pwrite on append descriptors and order ftruncate errors by access mode](#d-41-refuse-ospwrite-on-append-descriptors-and-order-ftruncate-errors-by-access-mode)
+- [D-42: Deterministic tempfile redirection, lazy <root>/tmp, and pathlib touch/resolve behavior](#d-42-deterministic-tempfile-redirection-lazy-roottmp-and-pathlib-touchresolve-behavior)
+- [D-43: Model os.scandir as a sorted volatile snapshot and keep os.fwalk refused](#d-43-model-osscandir-as-a-sorted-volatile-snapshot-and-keep-osfwalk-refused)
+- [D-44: Default-deny classification table and fixed ACCEPTED, NOT MODELLED list](#d-44-default-deny-classification-table-and-fixed-accepted-not-modelled-list)
+- [D-45: Scoped one-level alias sweep, lazy audit-hook tripwire, bytecode guard, and Vfs caps](#d-45-scoped-one-level-alias-sweep-lazy-audit-hook-tripwire-bytecode-guard-and-vfs-caps)
+- [D-46: Rebind os.scandir captured in glob and pathlib classes, and classify the names found by CI](#d-46-rebind-osscandir-captured-in-glob-and-pathlib-classes-and-classify-the-names-found-by-ci)
+- [D-47: Honest ENOSYS/ENOTSUP fallbacks for shutil, CopyFile2 bypass, and MODULE_REFUSALS](#d-47-honest-enosysenotsup-fallbacks-for-shutil-copyfile2-bypass-and-module_refusals)
+- [D-48: One-line CLI parse errors, PowerShell JSON file inputs, sys.modules registration, and hostile docstring shape](#d-48-one-line-cli-parse-errors-powershell-json-file-inputs-sysmodules-registration-and-hostile-docstring-shape)
+
+## D-39: Record deliberate tool errors per session so swallowed refusals fail loudly
+
+- **Decision:** Route deliberate `BlackoutpyError` / `UnsupportedCallError` / `VfsUnsupportedError` raise sites in `patch.py`, `readcalls.py`, `rawio.py`, and `fds.py` through `errors.raise_tool_error` (and record `VfsUnsupportedError` re-raised from `vfs.rename` inside `patch.py` so `vfs.py` stays untouched). `session.activate()` resets a session-scoped list on entry and restores the previous one on exit. `session._execute_once`, `explore._wrap_checker`, and `saver._sanity_load` raise the first recorded error after execution if the list is non-empty — unchanged if it propagated directly, or with the swallowed-error suffix if caught or replaced. `activate()` itself does not raise on exit so callers like `tests/test_patch.py` can still test refusals followed by twins inside one `activate()` block.
+- **Context:** A workload or `load()` that caught `Exception`, `BaseException`, or used a bare `except:` around a refused call (such as `os.link` or `os.sync`) silently carried on, producing a verdict for a different program.
+- **Alternatives rejected:**
+  - Raising inside `activate()`'s `finally` block: rejected because direct `activate()` users and refusal-plus-twin tests legitimately catch an `UnsupportedCallError` and continue within the same block.
+  - Recording ordinary simulated `OSError`s (`FileNotFoundError`, `FileExistsError`, `IsADirectoryError`): rejected because real programs routinely catch and handle those.
+- **Consequences:** Swallowed refusals in workloads, sanity loads, and exploration checks exit `2` with the exact explanation suffix, while unswallowed refusals and consecutive sessions remain clean.
+
+## D-40: Model os.truncate, os.ftruncate, and POSIX os.pread/os.pwrite
+
+- **Decision:** Remove `os.truncate` and `os.ftruncate` from `REFUSED`. Add `FakeFds.truncate(fd, length)` (raising `EINVAL` for negative lengths, `EISDIR` for directories, and `EACCES` on Windows / `EINVAL` on POSIX for read-only descriptors; leaving `FakeFds.ftruncate` raising `EBADF` for `VirtualRaw` and existing descriptor tests), `FakeFds.pread(fd, n, offset)`, and `FakeFds.pwrite(fd, data, offset)` (leaving descriptor position unchanged and writing at `offset` even on `O_APPEND`, matching Linux `pwrite(2)`). Wire `os.truncate` (path or descriptor; missing file raises `ENOENT`, directory raises `EISDIR`, negative length raises `EINVAL`, outside root refused), `os.ftruncate`, and conditional `os.pread`/`os.pwrite` (where `hasattr(os, name)`) in `patch.py`. Extend `tools/conformance_programs.py` and `tools/conformance.py` with `os_ftruncate`, `os_truncate`, `os_pread`, and `os_pwrite` (skipping `os_pread`/`os_pwrite` on Windows and reporting counts).
+- **Context:** Measured live on Windows: `os.ftruncate(ro_fd, 1)` raises `PermissionError(EACCES)`, `os.ftruncate(ro_fd, cur_size)` returns `None` (MSVC `_chsize_s` short-circuits when `length == current_size`), `os.ftruncate(rw_fd, -1)` raises `OSError(EINVAL)`, `os.truncate(dir, 0)` raises `PermissionError(EACCES)`, `os.truncate(file, -1)` is a silent no-op on Windows Python 3.12, and `os.pread`/`os.pwrite` are absent on Windows.
+- **Alternatives rejected:**
+  - Probing a temp file inside `FakeFds.truncate` to discover read-only errno: rejected because exploration must never write to the real disk (invariant 6).
+  - Emulating Windows's silent no-op for `os.truncate(file, -1)` or same-size `ftruncate` on read-only descriptors: rejected because negative sizes are invalid and POSIX checks writability regardless of size (`win_os_ftruncate_same_size_on_rdonly` is recorded as a platform-scoped `KNOWN_DIVERGENCES` entry on Windows).
+  - Changing `FakeFds.ftruncate` to `EACCES` on Windows: rejected because `VirtualRaw` and `tests/test_fds.py` expect `EBADF` on `FakeFds.ftruncate`.
+- **Consequences:** `os.truncate` and `os.ftruncate` now record `truncate` calls identically to `f.truncate()`, `os.fdopen` is tested with twins, and conformance covers the new calls on POSIX (while `os_pread`/`os_pwrite` on Linux/macOS CI must verify `pwrite` on `O_APPEND` and `ftruncate(ro_fd)` errno on macOS).
+
+## D-41: Refuse os.pwrite on append descriptors and order ftruncate errors by access mode
+
+Context: the Linux conformance run of step 3.1a showed two divergences that the Windows host could not see. First, `os.ftruncate` on a read-only directory descriptor answers EINVAL on Linux while the simulator answered EISDIR. Second, `os.pwrite` on a descriptor opened with `O_APPEND` appends at the end of the file on Linux and ignores the offset, while other systems honour the offset; D-40 stated the opposite for Linux.
+
+Decision: `FakeFds.truncate` checks the access mode before the directory check, so a read-only descriptor of any kind fails like any read-only descriptor on the host platform. `FakeFds.pwrite` on an append descriptor is refused by name through `raise_tool_error`; the conformance generator never emits `os_pwrite` on an append descriptor. This supersedes the `pwrite` part of D-40.
+
+Rejected alternatives: matching Linux only (the verdict would depend on the judge's operating system); matching the offset-honouring behaviour only (wrong on Linux, the most common judge platform).
+
+## D-42: Deterministic tempfile redirection, lazy <root>/tmp, and pathlib touch/resolve behavior
+
+- **Decision:** Add `blackoutpy/tempdir.py` activated and restored by `session.activate()`. Inside a session, set `tempfile.tempdir` to `<root>/tmp` and replace `tempfile._name_sequence` with a seeded `_DeterministicNameSequence` (same names across determinism runs and subprocesses). Create durable empty `tmp` lazily in `vfs._setup_dirs` and `vfs._entries` (emitting no `mkdir` call) only when a caller actually touches the default temp dir (`gettempdir`, or `dir=None` in `mkstemp`/`mkdtemp`/`NamedTemporaryFile`), keeping Tripwire A and golden logs byte-identical. Create `NamedTemporaryFile` with `delete=False` and wrap `delete=True` so close/exit unlinks through the patched `os.unlink` (avoiding Windows `O_TEMPORARY` and POSIX `_TemporaryFileCloser`'s captured real `os.unlink`). Refuse `tempfile.TemporaryFile`, `tempfile.TemporaryDirectory.cleanup` (detaching its finalizer so no post-session cleanup runs), and `shutil.rmtree` loudly with alternatives. Leave `pathlib` unpatched: `resolve(strict=False)` normalizes virtual paths cleanly, `touch(exist_ok=False)` creates an empty file, and `touch(exist_ok=True)` (default) is refused loudly via `os.utime`.
+- **Context:** Real Python savers commonly use `tempfile.mkstemp`, `NamedTemporaryFile(delete=False)`, and `Path` helpers; unpatched `tempfile` probed real candidate directories, used random names (triggering `NondeterminismError`), and bypassed patched `os.unlink` on close.
+- **Alternatives rejected:**
+  - Always adding `"tmp"` to every session's `setup.dirs`: rejected because it would change Tripwire A and golden logs for workloads that never touch the default temp dir.
+  - Letting CPython's `NamedTemporaryFile(delete=True)` run unmodified: rejected because on Windows it passes unmodelled `O_TEMPORARY` and on POSIX `_TemporaryFileCloser.cleanup` captures the real `os.unlink` at import time.
+  - Patching `pathlib.Path.touch(exist_ok=True)` to skip `os.utime`: rejected because timestamps are unmodelled and refusing loudly via `os.utime` avoids silently approximating it.
+- **Consequences:** `mkstemp`, `mkdtemp`, `NamedTemporaryFile`, and `pathlib` savers match their `os`/`open` twins across S3/S4/S5, and `tempfile` state restores identically on exit (including on exceptions).
+
+## D-43: Model os.scandir as a sorted volatile snapshot and keep os.fwalk refused
+
+- **Decision:** Move `os.scandir` from `REFUSED` to `READ_MODELED_NAMES` in `blackoutpy/readcalls.py`. Return a `_VirtualScandirIterator` (iterator and context manager with idempotent `close()`; iterating after close yields nothing) over a call-time snapshot of `_VirtualDirEntry` objects sorted by `name`. Each entry exposes `name`, `path`, `__fspath__`, `is_dir`, `is_file`, `is_symlink` (always `False`), `stat` (zeroed timestamps matching `os.stat`), and `inode()` (simulator inode id for files, `0` for directories). Refuse descriptor arguments to `os.scandir`, pass paths outside the virtual root to the real call, and add `os.fwalk` to `REFUSED` (where present, POSIX only).
+- **Context:** `pathlib.Path.iterdir()` uses `os.listdir` before Python 3.13 and `os.scandir` from 3.13, causing the same program to pass on 3.12 and fail on 3.13/3.14; `os.walk`, `Path.glob`, and `Path.rglob` also rely on `os.scandir` everywhere.
+- **Alternatives rejected:**
+  - Keeping `os.scandir` refused: rejected because it breaks Python-version consistency for `Path.iterdir()` and blocks recovery code that scans directories.
+  - Emulating live directory mutation during iteration: rejected because real `scandir` iteration order and visibility of concurrent changes are filesystem-dependent, whereas a sorted call-time snapshot is deterministic across runs.
+  - Modelling `os.fwalk`: rejected because it uses directory descriptors (`dir_fd`) internally and is unmodelled.
+- **Consequences:** `os.scandir`, `os.walk`, `Path.iterdir`, `Path.glob`, and `Path.rglob` behave identically across Python 3.11 to 3.14, while `os.fwalk` remains refused loudly on POSIX. Windows NTFS's stale cached `DirEntry.stat().st_size` on open files (until `os.stat` or `close` refreshes it) is recorded as platform-scoped known divergence `win_scandir_cached_stat_size` in `tools/conformance.py`.
+
+## D-44: Default-deny classification table and fixed ACCEPTED, NOT MODELLED list
+
+- **Decision:** Add `blackoutpy/classification.py` classifying every public callable of `os` (plus `posix`/`nt` canonicalized to `os`), `io`, `fcntl`, and `builtins.open` into exactly one class (`MODELLED`, `PURE`, `PASSTHROUGH_READONLY`, `ACCEPTED`, or `REFUSED`), using exact entries that override pairwise-disjoint regex family rules. `os.path` is intentionally excluded from the table because its file-touching helpers delegate to `os.stat`, `os.lstat`, and `os.readlink` (with `os.path.get{m,a,c}time` still refused by `patch.py`). At `patch.install()` time, any unclassified public callable in `os`, `posix`/`nt`, `io`, or `fcntl` is replaced by a refusing stub carrying `__blackoutpy_refused__ = True`, and `io.FileIO` and `io.open_code` are classified `REFUSED`. Move `os.chmod`, `os.fchmod`, `os.utime`, `fcntl.flock`, and `fcntl.lockf` to `ACCEPTED`: they run as no-ops on paths/descriptors under the root (missing paths still raise `FileNotFoundError`, outside paths are refused), are counted on `RecordedRun.accepted`, and appear on an `accepted:` line right after `settings:` in reports when non-empty.
+- **Context:** An explicit deny-list allows newly added or forgotten platform callables (such as `os.dup2`, `os.pipe`, `os.fallocate`, or Python 3.14 additions) to reach the real OS, violating invariant 4. Meanwhile `os.chmod(tmp, 0o600)` and `Path.touch()` are common save idioms that cannot affect crash durability under the model.
+- **Alternatives rejected:**
+  - Keeping an explicit deny-list: rejected because unknown callables fail open and can execute real OS calls.
+  - Continuing to refuse `os.chmod` and `os.utime`: rejected because they are in the specification's fixed accepted-but-not-modelled list (`docs/MODEL.md` section 10) and cannot alter content, size, names, or barriers.
+  - Printing `accepted: none` when the counter is empty: rejected to keep demo output, README snippet, and existing reports unchanged.
+- **Consequences:** Default-deny enforces invariant 4 across `os`, `posix`/`nt`, `io`, and `fcntl`, `Path.touch()` works cleanly, and `io.FileIO` is refused by name inside sessions (pre-captured references still await the audit-hook tripwire).
+
+## D-45: Scoped one-level alias sweep, lazy audit-hook tripwire, bytecode guard, and Vfs caps
+
+- **Decision:** Add `blackoutpy/sweep.py` to build a unified `id(orig) -> (orig, repl)` registry from both `patch` and `tempdir` installed state and rebind one-level references inside functions under test (`__defaults__`, `__kwdefaults__`, `__closure__`), their defining module globals, and classes defined in those modules (skipping `blackoutpy`, `importlib`, `unittest`, and stdlib patched modules), restoring everything on exit. Add `blackoutpy/tripwire.py` with a single lazily installed `sys.addaudithook` guarded by `_ACTIVE` and an `exempt()` context manager; on write-capable `open` or mutating `os.*` audit events (ignoring integer fds), record and raise `UnsupportedCallError` via `raise_tool_error`. Set `sys.dont_write_bytecode = True` during sessions so lazy imports never write `.pyc` files. Add F-9 caps in `blackoutpy/vfs.py`: `MAX_FILE_SIZE` (64 MiB), `MAX_TOTAL_WRITTEN` (16 MiB), and `MAX_RECORDED_CALLS` (100,000), checked before buffer allocation.
+- **Context:** `from os import fsync, replace` and `from tempfile import NamedTemporaryFile` bypass module-attribute patching; pre-captured `io.FileIO` bypasses classification; huge offsets/payloads could exhaust memory during exploration.
+- **Alternatives rejected:**
+  - Deep recursive container sweeping (dicts/lists): rejected because mutating arbitrary user data structures risks corrupting state and still cannot guarantee catching arbitrary wrappers; the tripwire catches deeper escapes loudly instead.
+  - Installing the audit hook at module import time: rejected so simply importing `blackoutpy` adds zero global hook overhead.
+  - Checking caps after buffer extension: rejected because `bytearray.extend` would already have raised `MemoryError` or exhausted host RAM.
+- **Consequences:** One-level aliases work seamlessly and restore identically; escaped real writes fail with exit code 2 even when swallowed; lazy imports succeed cleanly; huge writes/offsets raise named `UnsupportedCallError`s without allocating memory. Documented residual: CPython emits no audit event for `os.write`, `os.pwrite`, `os.ftruncate`, `os.fsync`, or `os.sync` on a real descriptor opened before a session.
+
+## D-46: Rebind os.scandir captured in glob and pathlib classes, and classify the names found by CI
+
+Context: on Python 3.13 `glob._StringGlobber` (used by `Path.glob` and `Path.rglob`) holds `os.scandir` in a class attribute bound when the module is imported, so the session patch never reached it. The real `os.scandir` ran on the virtual path, failed, and `glob` ignores that error: the answer was an empty list, a silent wrong result. Python 3.14 calls `os.scandir` at call time and is not affected. CI also found names the classification table missed: `os.lchmod`, `os.readinto`, `os.reload_environ`, `io.GenericAlias`, `io.Reader`, `io.Writer` (macOS, Python 3.13 on Windows, Python 3.14 everywhere).
+
+Decision: `sweep.install_stdlib` rebinds, for the duration of a session, class attributes of the classes defined in `glob`, `pathlib` and `pathlib._local` that hold an original replaced function, with the registry the alias sweep already builds; it runs on every session, with or without functions under test. `os.lchmod` and `os.readinto` are REFUSED with an alternative, `os.reload_environ`, `io.GenericAlias`, `io.Reader` and `io.Writer` are PURE.
+
+Rejected alternatives: patching `glob._StringGlobber.scandir` by name (breaks when the class is renamed); a version check for 3.13 (the dependence is on how the stdlib captures the function, not on the version); leaving `Path.glob` refused (judges use it).
+
+## D-47: Honest ENOSYS/ENOTSUP fallbacks for shutil, CopyFile2 bypass, and MODULE_REFUSALS
+
+- **Decision:** Remove `os.sendfile` and `os.copy_file_range` from `REFUSED` (reversing D-44 for these two calls) and add them with `os.listxattr` (overriding the `xattr$` family rule) in `_OS_ERRNO_STUBS`, mapped to `CLASS_MODELLED` so `posix.*` mirrors automatically. In `blackoutpy/patch.py`, `os.sendfile` and `os.copy_file_range` raise ordinary `OSError(errno.ENOSYS, os.strerror(errno.ENOSYS))` and `os.listxattr` raises `OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP), path)` without calling `raise_tool_error`. On Windows where `_winapi.CopyFile2` exists, wrap `shutil.copy2` during the session to call `shutil.copyfile` and `shutil.copystat`. Add `MODULE_REFUSALS` in `blackoutpy/classification.py` (`shutil.copytree`, `shutil.rmtree`, `subprocess.Popen`, `mmap.mmap`, `sqlite3.connect`, `threading.Thread.start` bypassing threads with `_blackoutpy_internal = True`, and `asyncio.run`), installed and restored by identity in `patch.py` only when the top-level module is already in `sys.modules` at session start. Because `blackoutpy/tempdir.py` is outside this step's allowed files, `session.py` keeps `patch.py`'s `MODULE_REFUSALS["shutil.rmtree"]` stub active after `tempdir.install`.
+- **Context:** Keeping `os.sendfile` and `os.copy_file_range` refused made `shutil.copy` succeed on Windows and fail on POSIX, making verdicts depend on the judge's platform; on Windows, `shutil.copy2` bypassed `open()` via `_winapi.CopyFile2` and failed with `FileNotFoundError`.
+- **Alternatives rejected:**
+  - Leaving `os.sendfile` and `os.copy_file_range` refused: rejected because platform-dependent verdicts for ordinary `shutil.copy` savers break portability.
+  - Fabricating `ERROR_ACCESS_DENIED` in `_winapi.CopyFile2`: rejected because it misleads any direct caller; wrapping `shutil.copy2` triggers the same fallback without fabricating an errno.
+  - Eagerly importing refused modules at session start: rejected to avoid import overhead and mutating unused stdlib modules; the lazy-import residual is documented in `README.md`.
+  - Refusing `threading.Thread.start` unconditionally: rejected so internal Blackoutpy threads marked `_blackoutpy_internal = True` continue to work.
+- **Consequences:** `shutil.copy`, `shutil.copy2`, `shutil.copyfile`, and same-directory `shutil.move` give identical verdicts to their manual twins; named module calls fail loudly with exit code 2 even when swallowed. Note that `shutil.move`'s import-time default `copy_function=copy2` is not rewritten for cross-device fallbacks, and removing the now-shadowed `shutil.rmtree` refusal from `blackoutpy/tempdir.py` remains a small follow-up.
+
+## D-48: One-line CLI parse errors, PowerShell JSON file inputs, sys.modules registration, and hostile docstring shape
+
+- **Decision:** Subclass `argparse.ArgumentParser` as `_BlackoutpyParser` in `blackoutpy/cli.py` so every parse error emits a single-line `blackoutpy: error:` message with exit code `2`; when `unrecognized arguments:` has a leftover token containing `\` or ending with `}`, append the PowerShell split-JSON hint recommending single quotes or `--old-file` and `--new-file`. Add mutually exclusive required groups for `--old`/`--old-file` and `--new`/`--new-file` (UTF-8 JSON files). Add `_split_spec` so Windows drive-letter paths without a `:function` suffix are reported as invalid `SAVE`/`LOAD` specs instead of importing drive letter `C`. Register file-loaded user modules in `sys.modules[mod_name]` during `_cmd_check` (cleaning up newly added `_blackoutpy_user_*` entries in `finally:`) so `blackoutpy.sweep` can rebind aliases (`from os import fsync, replace`) when invoked through the CLI. Keep `hostile/` module docstrings strictly to `expect: exit=<0|1|2>`, optional `message:`, and optional `args:`, holding platform-only skip rules in `tests/test_hostile.py`.
+- **Context:** PowerShell 5.1 splits unescaped double-quoted JSON into stray arguments that made `argparse` dump multiline usage text; Windows drive letters fooled `rsplit(":", 1)`; and file-loaded CLI modules missing from `sys.modules` bypassed `blackoutpy.sweep`.
+- **Alternatives rejected:**
+  - Leaving `argparse`'s default `error()` handler: rejected because it prints multiline usage text instead of `blackoutpy: error:` and omits the PowerShell hint.
+  - Leaving `_load_module_from_file` out of `sys.modules`: rejected because `from os import fsync, replace` then bypassed interception under the CLI with `EBADF`.
+  - Adding an extra `platform:` header line to `hostile/` docstrings: rejected to keep the three-line docstring format exact.
+- **Consequences:** All CLI misuse cases exit `2` with one-line messages and no tracebacks; judges on any shell can pass `--old-file`/`--new-file`; and `from os import ...` works through `python -m blackoutpy check`.

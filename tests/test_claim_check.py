@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 def _copy_doc_tree(tmp_root):
     """Copy minimal docs, hostile/, evidence/, and tests/golden_verdicts.json into tmp_root."""
-    for rel in ("README.md", "JUDGES.md", "docs/MODEL.md", "evidence/README.md", "tests/golden_verdicts.json"):
+    for rel in claim_check.PATH_CHECK_DOCS + ("tests/golden_verdicts.json",):
         dst = tmp_root / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO_ROOT / rel, dst)

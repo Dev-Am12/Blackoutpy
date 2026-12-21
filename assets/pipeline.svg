@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 440" width="1280" height="440" role="img" aria-labelledby="t d">
+  <title id="t">How Blackoutpy checks a save function</title>
+  <desc id="d">Six stages from left to right: record the calls on a virtual disk, translate them into micro-operations, enumerate every disk state the model allows at every crash point, run your load function on each state, shrink a failure to its smallest timeline, and print a report with a replay token.</desc>
+  <defs>
+    <pattern id="g" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0V32" stroke="#1B1A17" stroke-opacity=".06"/><path d="M0 31.5H32" stroke="#1B1A17" stroke-opacity=".035"/></pattern>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1B1A17"/></marker>
+    <style>.m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace}</style>
+  </defs>
+  <rect width="1280" height="440" fill="#F1EADB"/><rect width="1280" height="440" fill="url(#g)"/>
+  <rect y="424" width="1280" height="16" fill="#1B1A17"/>
+  <g class="m">
+    <text x="48" y="50" font-size="22" font-weight="800" fill="#1B1A17">From save() to a verdict</text>
+    <text x="48" y="74" font-size="13" fill="#1B1A17" fill-opacity=".7">Your save() runs on a pretend disk; every call is recorded and checked.</text>
+    <!-- user code tags -->
+    <g font-size="12" fill="#F1EADB">
+      <rect x="48" y="112" width="190" height="26" fill="#1B1A17"/><text x="60" y="130">your save(path, value)</text>
+      <rect x="648" y="112" width="170" height="26" fill="#1B1A17"/><text x="660" y="130">your load(path)</text>
+    </g>
+    <!-- boxes -->
+    <g stroke="#1B1A17" stroke-width="2" fill="#F8F3E8">
+      <rect x="48"  y="150" width="176" height="190"/>
+      <rect x="254" y="150" width="176" height="190"/>
+      <rect x="460" y="150" width="176" height="190"/>
+      <rect x="666" y="150" width="176" height="190"/>
+      <rect x="872" y="150" width="176" height="190"/>
+      <rect x="1078" y="150" width="154" height="190" fill="#1B1A17"/>
+    </g>
+    <g stroke="#1B1A17" stroke-width="2" marker-end="url(#a)">
+      <line x1="224" y1="245" x2="252" y2="245"/><line x1="430" y1="245" x2="458" y2="245"/>
+      <line x1="636" y1="245" x2="664" y2="245"/><line x1="842" y1="245" x2="870" y2="245"/><line x1="1048" y1="245" x2="1076" y2="245"/>
+    </g>
+    <g font-size="30" font-weight="800" fill="#D9482B">
+      <text x="62" y="190">1</text><text x="268" y="190">2</text><text x="474" y="190">3</text><text x="680" y="190">4</text><text x="886" y="190">5</text>
+      <text x="1092" y="190" fill="#FF8A6B">6</text>
+    </g>
+    <g font-size="15" font-weight="700" fill="#1B1A17">
+      <text x="62" y="218">Record</text><text x="268" y="218">Translate</text><text x="474" y="218">Enumerate</text><text x="680" y="218">Check</text><text x="886" y="218">Shrink</text>
+      <text x="1092" y="218" fill="#F1EADB">Report</text>
+    </g>
+    <g font-size="12" fill="#1B1A17" fill-opacity=".85">
+      <text x="62" y="244">Run save() on a</text><text x="62" y="261">virtual disk. Log</text><text x="62" y="278">every call; refuse</text><text x="62" y="295">any call not modelled.</text>
+      <text x="268" y="244">Turn calls into</text><text x="268" y="261">writes, sizes, name</text><text x="268" y="278">links and unlinks.</text><text x="268" y="295">Mark fsync coverage.</text>
+      <text x="474" y="244">Every crash point.</text><text x="474" y="261">Every disk state the</text><text x="474" y="278">model allows: strict,</text><text x="474" y="295">relaxed, optional torn.</text>
+      <text x="680" y="244">Rebuild the disk</text><text x="680" y="261">for each state and</text><text x="680" y="278">run load(). Judge</text><text x="680" y="295">atomicity, durability.</text>
+      <text x="886" y="244">Reduce a failing</text><text x="886" y="261">state to the fewest</text><text x="886" y="278">operations that</text><text x="886" y="295">still fail.</text>
+      <text x="1092" y="244" fill="#F1EADB">Timeline, cause,</text><text x="1092" y="261" fill="#F1EADB">fix, replay</text><text x="1092" y="278" fill="#F1EADB">token, optional</text><text x="1092" y="295" fill="#F1EADB">disk tree.</text>
+    </g>
+    <g font-size="11" fill="#1B1A17" fill-opacity=".6">
+      <text x="62" y="326">session, patch, vfs</text><text x="268" y="326">model, worlds</text><text x="474" y="326">enumerate, observe</text>
+      <text x="680" y="326">explore, checks</text><text x="886" y="326">shrink</text><text x="1092" y="326" fill="#F1EADB" fill-opacity=".7">report, replay</text>
+    </g>
+    <!-- bottom rail -->
+    <line x1="48" y1="372" x2="1232" y2="372" stroke="#1B1A17" stroke-opacity=".35" stroke-dasharray="3 6"/>
+    <text x="48" y="398" font-size="12" fill="#1B1A17" fill-opacity=".75">Guards around the whole run: default-deny classification of every public os and io call, alias sweep, audit-hook tripwire, wall-clock limits.</text>
+  </g>
+</svg>

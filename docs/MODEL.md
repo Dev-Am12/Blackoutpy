@@ -6,6 +6,52 @@ Rules carry ids (`M3.4` and so on) so tests, reviews and the reference enumerato
 
 Provenance: this model was written by the author together with an AI assistant at the start of the event window, before any code existed. The gallery verdicts in `tests/golden_verdicts.json` were cross-checked once with a throwaway brute-force script that is not part of this repository. That script shares the author's reading of the rules, so it is not an independent oracle; the independent check is `tools/ref_enumerator.py`, which is written from this document alone.
 
+## Contents
+
+- [1. Scope and non-goals](#1-scope-and-non-goals)
+- [2. Definitions](#2-definitions)
+- [3. Operation log and micro-operations](#3-operation-log-and-micro-operations)
+  - [3.1 Format](#31-format)
+  - [3.2 Calls](#32-calls)
+  - [3.3 Micro-operations](#33-micro-operations)
+  - [3.4 Translation rules](#34-translation-rules)
+  - [3.5 Applying micro-operations](#35-applying-micro-operations)
+  - [3.6 Observation](#36-observation)
+- [4. Barriers](#4-barriers)
+- [5. Worlds](#5-worlds)
+  - [5.1 Strict](#51-strict)
+  - [5.2 Relaxed](#52-relaxed)
+  - [5.3 Torn (option; applies on top of either model)](#53-torn-option-applies-on-top-of-either-model)
+  - [5.4 Worked example (naive rename, no fsync)](#54-worked-example-naive-rename-no-fsync)
+- [6. fsync failure](#6-fsync-failure)
+- [7. Enumeration](#7-enumeration)
+  - [7.1 What is enumerated](#71-what-is-enumerated)
+  - [7.2 Exhaustive and sampled](#72-exhaustive-and-sampled)
+  - [7.3 Reporting a failing world](#73-reporting-a-failing-world)
+  - [7.4 Pruning](#74-pruning)
+  - [7.5 Observation contract](#75-observation-contract)
+- [8. Verdicts](#8-verdicts)
+  - [8.1 Properties and checkers](#81-properties-and-checkers)
+  - [8.2 Tri-state verdicts](#82-tri-state-verdicts)
+  - [8.3 Gallery checkers (used by `tests/golden_verdicts.json`)](#83-gallery-checkers-used-by-testsgolden_verdictsjson)
+  - [8.4 Gallery summary](#84-gallery-summary)
+- [9. Platform notes](#9-platform-notes)
+- [10. What is not modelled](#10-what-is-not-modelled)
+- [11. Sources](#11-sources)
+- [12. Changelog](#12-changelog)
+
+## Reading guide
+
+Read sections 2 to 5 first; they are the whole model in about two pages.
+
+1. The program's calls are recorded as an **operation log** (section 3).
+2. Each call becomes **micro-operations**: `W` (data write), `S` (size change), `L` (link a name) and `U` (unlink a name), section 3.3.
+3. A **barrier** (`fsync`, `fdatasync`, a directory `fsync`) forces the micro-operations it covers to be durable (section 4). A file barrier never covers a name, and a directory barrier never covers data.
+4. For every **crash point** the model lists the possible **worlds**: the durable states the disk may be left in (section 5). Strict keeps program order; relaxed allows any subset; the torn option splits large writes at 512-byte boundaries.
+5. A **check** (the user's recovery code) is run on each world and the result is combined into the verdicts of section 8.
+
+Worked example: section 5.4.
+
 ## 1. Scope and non-goals
 
 Blackoutpy answers one question about a program's file-saving code: if the power were cut at any moment, which states may the disk be left in, and does the user's check accept all of them?
@@ -148,7 +194,7 @@ At crash point 3 (after the rename), strict has worlds `t = 0 .. 4`; `d/settings
 
 ## 6. fsync failure
 
-- **M6.1** A barrier call with `"fail": true` (only `fsync` and `fdatasync` may fail) raised `EIO` and the program carried on. For every micro-operation it covers that is **not already forced**, the operation becomes **lost**.
+- **M6.1** A barrier call with `"fail": true` (only `fsync` and `fdatasync` may fail) raised `EIO`. The program may catch the error and carry on, or let it escape; if it escapes, the run ends there and the rules below apply to the calls recorded so far. For every micro-operation it covers that is **not already forced**, the operation becomes **lost**.
 - **M6.2** A lost micro-operation is in no persisted set at any later or equal crash point, in every model including strict and with the torn option. It stays visible in the volatile state, so later volatile-state decisions (for example whether a write extends the file) are unchanged.
 - **M6.3** A later successful barrier does not force a lost operation (the failed pages were marked clean and are never written again). It still forces covered operations that are not lost, including operations emitted after the failed barrier.
 - **M6.4** The rule follows Rebello et al., "Can Applications Recover from fsync Failures?" (USENIX ATC 2020): after a failed `fsync` the kernel may mark the dirty pages clean, so a retried `fsync` can succeed without the data ever reaching disk.
@@ -230,7 +276,7 @@ The expected verdicts in `tests/golden_verdicts.json` are authoritative. Each ro
 
 ## 10. What is not modelled
 
-Threads and signals; `mmap`; subprocesses; `sqlite3`; hard links, symlinks and extended attributes; permissions, ownership and timestamps; directory renames; disk-full errors; crashes during recovery; reordering below the granularity of the units in section 5; sector sizes other than 512; filesystem-internal ordering behaviour (the two models bracket it). A call outside the supported set is refused with a message naming it; it is never approximated silently. A short list of calls that cannot change a crash state (`chmod`, `fchmod`, `utime`, `flock`, `lockf`) runs unmodelled and is listed in every report.
+Threads and signals; `mmap`; subprocesses; `sqlite3`; hard links, symlinks and extended attributes; permissions, ownership and timestamps; directory renames; disk-full errors; crashes during recovery; reordering below the granularity of the units in section 5; sector sizes other than 512; filesystem-internal ordering behaviour (the two models bracket it). A call outside the supported set is refused with a message naming it; it is never approximated silently. A short list of calls that cannot change a crash state (`chmod`, `fchmod`, `utime`, `umask`, `flock`, `lockf`) runs unmodelled and is listed on the `accepted:` line of a report whenever one of them ran.
 
 ## 11. Sources
 
@@ -241,4 +287,5 @@ Threads and signals; `mmap`; subprocesses; `sqlite3`; hard links, symlinks and e
 
 ## 12. Changelog
 
+- v1.1.2: reading guide and contents list added; M6.1 states what happens when `EIO` escapes; section 10 lists `umask` and says when the accepted calls are reported. Documentation only: no rule changes meaning, no behaviour of the existing code or reference changes.
 - v1.1.1: clarified M3.17 (nested objects, error naming), M3.20 (non-empty token), M7.3 (strict neighbours and order), M7.8 (file inodes only), M8.7 (what N counts). Documentation only: no behaviour of the existing code or reference changes.

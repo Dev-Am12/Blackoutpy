@@ -18,7 +18,10 @@ FORBIDDEN_SUBSTRINGS = ("PLAN.md", "CONTEXT_PACK.md", "STARTER_PROMPTS.md", "Dra
 CMD_RE = re.compile(r"^\$ (.+?)\s+# exit (\d+)$")
 BACKTICK_RE = re.compile(r"`([^`\n]+)`")
 REPO_PREFIXES = ("blackoutpy/", "tools/", "examples/", "tests/", "docs/", "hostile/", "evidence/")
-PATH_CHECK_DOCS = ("README.md", "JUDGES.md", "docs/MODEL.md", "evidence/README.md")
+PATH_CHECK_DOCS = (
+    "README.md", "JUDGES.md", "DECISIONS.md", "docs/MODEL.md", "docs/ARCHITECTURE.md",
+    "docs/LIMITS.md", "docs/VERIFICATION.md", "evidence/README.md",
+)
 COMMAND_CHECK_DOCS = ("README.md", "JUDGES.md")
 BINARY_SUFFIXES = frozenset((".png", ".mp4", ".gif", ".jpg", ".jpeg", ".ico"))
 SKIP_WALK_DIRS = frozenset((".git", ".venv", "__pycache__", "scratch"))

@@ -1,0 +1,98 @@
+# Decisions: Specification and model
+
+Why the spec comes first, which Python versions are supported, and how verdicts and worlds are defined. Part of the [decision index](../../DECISIONS.md).
+
+## Contents
+
+- [D-01: Standard library only](#d-01-standard-library-only)
+- [D-02: Require Python 3.11 or newer with a version guard that exits 2](#d-02-require-python-311-or-newer-with-a-version-guard-that-exits-2)
+- [D-03: Write the specification before code; treat the throwaway cross-check as non-independent](#d-03-write-the-specification-before-code-treat-the-throwaway-cross-check-as-non-independent)
+- [D-04: Combine torn verdicts using M8.6 (S6 reads DEPENDS ON FILESYSTEM with torn on)](#d-04-combine-torn-verdicts-using-m86-s6-reads-depends-on-filesystem-with-torn-on)
+- [D-05: Reject malformed logs strictly in the tool while allowing a lenient reference (M3.17)](#d-05-reject-malformed-logs-strictly-in-the-tool-while-allowing-a-lenient-reference-m317)
+- [D-06: Compare world counts against the exhaustive threshold after pruning (M7.3)](#d-06-compare-world-counts-against-the-exhaustive-threshold-after-pruning-m73)
+- [D-07: Apply micro-operations in emission order and canonicalise World.choices](#d-07-apply-micro-operations-in-emission-order-and-canonicalise-worldchoices)
+- [D-08: Two-profile differential generator and emission-order control](#d-08-two-profile-differential-generator-and-emission-order-control)
+- [D-09: Allow first-party imports in tools/check_stdlib_only.py](#d-09-allow-first-party-imports-in-toolscheck_stdlib_onlypy)
+
+## D-01: Standard library only
+
+- **Decision:** Blackoutpy and its tooling depend on the Python standard library alone, enforced by `tools/check_stdlib_only.py` in CI.
+- **Context:** The tool needs deterministic file, AST, JSON, hashing, and testing primitives across Windows, macOS, and Linux without fragile installation steps.
+- **Alternatives rejected:**
+  - Third-party test or CLI frameworks (such as `pytest` or `click`): rejected because they add external dependencies, lockfile churn, and extra failure modes when judges or contributors run the tool on a fresh Python installation.
+  - Optional third-party dependencies for extras: rejected because keeping one strict rule enforced by automation is simpler to verify than maintaining a split dependency policy.
+- **Consequences:** Every feature, tool, and test must use `sys.stdlib_module_names` modules (plus `blackoutpy` itself). The trade-off is writing small focused helpers instead of pulling in external packages.
+
+## D-02: Require Python 3.11 or newer with a version guard that exits 2
+
+- **Decision:** Support Python 3.11 and newer, and place a version guard at the top of `blackoutpy/__init__.py` written in Python 3.8-parseable syntax that writes a clear message to `sys.stderr` and exits with code 2 on older interpreters.
+- **Context:** Python 3.11 is the oldest release chosen for support; the code does not rely on any 3.11-only feature (`sys.stdlib_module_names` was added in Python 3.10), and the CI matrix covers Python 3.11 through 3.14. Running on an older Python would otherwise fail unpredictably instead of printing a clear usage error.
+- **Alternatives rejected:**
+  - Supporting Python 3.8 to 3.10: rejected because it widens the compatibility surface beyond the CI matrix.
+  - Letting imports fail naturally with `SyntaxError` or `AttributeError`: rejected because exit code 2 with a clear message naming the running version and minimum requirement avoids confusing tracebacks.
+  - Guarding with a runtime check written in newer syntax: rejected because an older interpreter would fail while parsing the guard itself before printing the message.
+- **Consequences:** `blackoutpy/__init__.py` must stay parseable by Python 3.8, which `tests/test_version_guard.py` checks with `ast.parse(..., feature_version=(3, 8))`. Older interpreters exit with code 2 and a one-line message on stderr.
+
+## D-03: Write the specification before code; treat the throwaway cross-check as non-independent
+
+- **Decision:** Author `docs/MODEL.md` before writing production code, and treat the one-time throwaway script used to cross-check `tests/golden_verdicts.json` as non-independent because it was written with the same author's reading of the rules and is not committed to the repository.
+- **Context:** A crash-consistency enumerator risks circular validation if the specification is derived from the implementation or if expected results are only checked by code sharing the same assumptions.
+- **Alternatives rejected:**
+  - Writing the specification after implementing the enumerator: rejected because implementation shortcuts would silently become the spec, hiding bugs.
+  - Treating the throwaway script as an independent oracle: rejected because a script sharing the author's interpretation cannot reliably catch misreadings of the rules, and keeping it out of the repository makes it unrepeatable.
+  - Committing the throwaway script as the reference implementation: rejected because the independent check needs to be `tools/ref_enumerator.py`, implemented from `docs/MODEL.md` alone without reading production enumerator code.
+- **Consequences:** `docs/MODEL.md` is authoritative when code and spec disagree. Any true independence check waits for `tools/ref_enumerator.py` built directly from the specification.
+
+## D-04: Combine torn verdicts using M8.6 (S6 reads DEPENDS ON FILESYSTEM with torn on)
+
+- **Decision:** When the torn option is enabled, combine `strict_torn` and `relaxed_torn` with the same M8.2 rule (`verdict_torn` in `tests/golden_verdicts.json`, rule M8.6 in `docs/MODEL.md`). Under this rule, S6 reads `SAFE` with torn off and `DEPENDS ON FILESYSTEM` with torn on.
+- **Context:** A torn append is visible in S6 only when its size change persists without the full data write. The strict model forbids size-before-data while the relaxed model allows it, so `strict_torn` is `SAFE` and `relaxed_torn` is `UNSAFE`.
+- **Alternatives rejected:**
+  - Reporting torn failure as a separate third verdict state outside M8.2: rejected because it adds another verdict vocabulary when the difference between strict-with-torn and relaxed-with-torn is already captured by `DEPENDS ON FILESYSTEM`.
+  - Making `strict` allow size-before-data: rejected because it breaks the prefix-in-program-order definition of strict (M5.1) and blurs the distinction between the two models.
+- **Consequences:** Every golden saver carries `strict`, `relaxed`, `strict_torn`, `relaxed_torn`, `verdict`, and `verdict_torn` for both atomicity and durability, and `tests/test_golden_file.py` and `tests/test_golden_verdicts.py` validate all six fields.
+
+## D-05: Reject malformed logs strictly in the tool while allowing a lenient reference (M3.17)
+
+- **Decision:** `blackoutpy/model.py` strictly rejects malformed operation logs with `OpLogError` (naming the call index for call-level errors), including unknown keys at top level, in `setup`, in calls, and in binary objects, missing `setup` or `calls`, forbidden root paths (M3.18), missing parent directories (M3.19), non-boolean `fail`, and empty `ack` tokens. The reference enumerator is allowed to remain lenient on malformed inputs because the diff harness feeds it only well-formed logs (M3.17).
+- **Context:** Strict validation ensures user and judge mistakes fail clearly without silent defaults or tracebacks, while keeping the reference enumerator independent and focused on persistence semantics rather than duplicating input-schema enforcement.
+- **Alternatives rejected:**
+  - Allowing unknown keys or defaulting missing `setup`/`calls` in the production loader: rejected because typos in operation logs would silently change the checked scenario.
+  - Modifying the reference enumerator to mirror every production validation rule: rejected because it couples the independent oracle to production input-checking details outside the model's world semantics.
+- **Consequences:** Every rejected log shape in `tests/test_model_scenarios.py` has an allowed twin, while valid edge cases (`rename` with `src == dst` per M3.5, `write` and `truncate` on unlinked inodes per M3.20) continue to be accepted.
+
+## D-06: Compare world counts against the exhaustive threshold after pruning (M7.3)
+
+- **Decision:** Compare the **post-pruning** world count against the exhaustive limit in M7.3, while also reporting the unpruned world count on `CrashPointResult`.
+- **Context:** Requirement P (M7.9) guarantees that pruning preserves the exact set of observed images. When a program writes many times to an unobserved temporary file before publishing it, enumerating the pruned space visits every distinct observed image exhaustively even when the unpruned count exceeds the limit.
+- **Alternatives rejected:**
+  - Comparing the unpruned world count against the limit: rejected because it would needlessly downgrade provably complete searches to sampled searches when unobserved writes inflate the raw count.
+  - Reporting only the pruned count and discarding the unpruned count: rejected because reporting both keeps the effect of pruning transparent and auditable.
+- **Consequences:** `CrashPointResult` exposes both `world_count` (effective, post-pruning) and `unpruned_world_count`. A run is still labelled `SAFE` only when every crash point is exhaustive over the sound pruned space.
+
+## D-07: Apply micro-operations in emission order and canonicalise World.choices
+
+- **Decision:** Sort `world.choices` by `op_id` inside `apply_world` (defending every caller) and canonicalise `World.choices` in ascending `op_id` order wherever `blackoutpy/enumerate.py` constructs a `World`.
+- **Context:** The reference diff harness caught a real bug in `relaxed` mode: the enumerator placed forced units before free units in `World.choices`, and `apply_world` iterated the tuple in that order rather than emission order (docs/MODEL.md section 3.5). When a later forced rename and an earlier free rename touched the same path, the unlink ran before the link and left a stale entry behind.
+- **Alternatives rejected:**
+  - Sorting only inside `blackoutpy/enumerate.py`: rejected because a caller constructing `World` directly (or future delta debugging) could still pass out-of-order choices to `apply_world`.
+  - Sorting only inside `apply_world`: rejected because keeping `World.choices` unsorted makes failing-world reports and equality checks order-dependent instead of canonical.
+- **Consequences:** Emission-order semantics hold for every caller regardless of input tuple order, and `World.choices` produced by the enumerator is always canonical. A regression scenario and direct unsorted-`World` test guard against recurrence.
+
+## D-08: Two-profile differential generator and emission-order control
+
+- **Decision:** Split `tools/diff_reference.py` into two generator profiles chosen per log from the seed (`mixed` and `namespace`), keep `--seed` configurable, write `evidence/ref_diff_full.json` only for the default-seed `--full` run, and keep a known-bad control test in `tests/test_diff_quick.py` that restores pre-1.5 tuple-order application against the namespace-heavy profile.
+- **Context:** The emission-order bug fixed in D-07 appeared only rarely under the original mixed generator because chained cross-directory renames with intervening directory barriers were uncommon.
+- **Alternatives rejected:**
+  - Simply raising the random log count on the original mixed generator: rejected because it increases runtime while still under-sampling the exact namespace-interaction shapes that expose ordering bugs.
+  - Replacing the mixed generator completely with a namespace-only generator: rejected because the mixed profile exercises writes, truncates, sector-boundary tears, and `fsync` failures more heavily.
+- **Consequences:** Differential runs exercise both data-heavy and namespace-heavy crash patterns under deterministic seeds, and the control test proves the quick harness can still detect a regression to tuple-order application.
+
+## D-09: Allow first-party imports in tools/check_stdlib_only.py
+
+- **Decision:** Treat a top-level import as first-party (allowed) in `tools/check_stdlib_only.py` when it names a `.py` file or directory present directly inside any scanned root (`blackoutpy/`, `tools/`, `tests/`) or the repository root. Unknown and third-party names remain violations.
+- **Context:** Several tests and tools used `importlib.util.spec_from_file_location` solely to avoid being flagged when importing sibling test helpers or modules under `tools/`.
+- **Alternatives rejected:**
+  - Keeping the `importlib.util.spec_from_file_location` loader workaround: rejected because it obscures ordinary Python imports and adds unnecessary boilerplate in files reviewers read.
+  - Hard-coding a static allowlist of module names inside `tools/check_stdlib_only.py`: rejected because every new helper or tool file would require updating the checker manually.
+- **Consequences:** Tests and tools use ordinary imports (`import gallery_checkers`, `from tools import diff_reference`), while `tools/check_stdlib_only.py` continues to reject third-party and nonexistent module names.

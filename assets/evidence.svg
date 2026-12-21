@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 560" width="1280" height="560" role="img" aria-labelledby="t d">
+  <title id="t">Six layers of evidence behind a verdict</title>
+  <desc id="d">A ladder of six checks, each answering a different question: the written model, a second enumerator written from it, the pretend disk compared with the real operating system, a real process kill, controls that must fail, and documentation checked by a tool.</desc>
+  <defs><pattern id="g" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0V32" stroke="#1B1A17" stroke-opacity=".06"/><path d="M0 31.5H32" stroke="#1B1A17" stroke-opacity=".035"/></pattern>
+  <style>.m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace}</style></defs>
+  <rect width="1280" height="560" fill="#F1EADB"/><rect width="1280" height="560" fill="url(#g)"/><rect y="544" width="1280" height="16" fill="#1B1A17"/>
+  <g class="m" fill="#1B1A17">
+    <text x="48" y="50" font-size="22" font-weight="800">Why a verdict can be trusted</text>
+    <text x="48" y="74" font-size="13" fill-opacity=".7">Each layer checks a different thing. Counts and platforms are in the generated tables, not here.</text>
+    <g font-size="11" letter-spacing="2" fill-opacity=".55"><text x="108" y="108">LAYER</text><text x="410" y="108">QUESTION IT ANSWERS</text><text x="860" y="108">RUN IT</text></g>
+    <g stroke="#1B1A17" stroke-width="1.5" fill="#F8F3E8">
+      <rect x="48" y="120" width="1184" height="64"/><rect x="48" y="192" width="1184" height="64"/><rect x="48" y="264" width="1184" height="64"/>
+      <rect x="48" y="336" width="1184" height="64"/><rect x="48" y="408" width="1184" height="64"/><rect x="48" y="480" width="1184" height="48"/>
+    </g>
+    <g fill="#1B1A17"><rect x="48" y="120" width="10" height="64"/><rect x="48" y="192" width="10" height="64"/><rect x="48" y="264" width="10" height="64"/><rect x="48" y="336" width="10" height="64"/><rect x="48" y="408" width="10" height="64"/><rect x="48" y="480" width="10" height="48"/></g>
+    <g font-size="26" font-weight="800" fill="#D9482B"><text x="74" y="162">1</text><text x="74" y="234">2</text><text x="74" y="306">3</text><text x="74" y="378">4</text><text x="74" y="450">5</text><text x="74" y="513">6</text></g>
+    <g font-size="15" font-weight="700">
+      <text x="108" y="148">Written model</text><text x="108" y="220">Second enumerator</text><text x="108" y="292">Pretend disk vs real OS</text>
+      <text x="108" y="364">Real process kill</text><text x="108" y="436">Controls that must fail</text><text x="108" y="510">Documentation</text>
+    </g>
+    <g font-size="12" fill-opacity=".72">
+      <text x="108" y="168">docs/MODEL.md, rules with ids</text><text x="108" y="240">tools/ref_enumerator.py</text><text x="108" y="312">tools/conformance.py</text>
+      <text x="108" y="384">tools/kill_crosscheck.py</text><text x="108" y="456">tests/, hostile/</text>
+    </g>
+    <g font-size="13">
+      <text x="410" y="148">What exactly may the disk look like after a power cut?</text><text x="410" y="168" fill-opacity=".7">Written first, with hand-computed scenarios.</text>
+      <text x="410" y="220">Does a program written from the spec alone agree?</text><text x="410" y="240" fill-opacity=".7">Same logs, same crash points, compared image by image.</text>
+      <text x="410" y="292">Does the simulated file system behave like the real one?</text><text x="410" y="312" fill-opacity=".7">Seeded programs on both; each difference fixed or named.</text>
+      <text x="410" y="364">Do the process-crash worlds match a real SIGKILL?</text><text x="410" y="384" fill-opacity=".7">POSIX only: real kill at every call boundary.</text>
+      <text x="410" y="436">Can each check actually fail?</text><text x="410" y="456" fill-opacity=".7">Known-bad twins, mutants, and hostile inputs with exact messages.</text>
+      <text x="410" y="510">Is every README claim backed by a command or a file?</text>
+    </g>
+    <g font-size="12">
+      <text x="860" y="148">python -m blackoutpy corpus</text>
+      <text x="860" y="220">python tools/diff_reference.py --quick</text>
+      <text x="860" y="292">python tools/conformance.py --programs 200</text>
+      <text x="860" y="364">python tools/kill_crosscheck.py</text>
+      <text x="860" y="436">python -m unittest discover -s tests</text>
+      <text x="860" y="510">python tools/claim_check.py</text>
+    </g>
+  </g>
+</svg>

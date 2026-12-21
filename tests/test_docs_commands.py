@@ -16,10 +16,13 @@ JUDGES_PATH = REPO_ROOT / "JUDGES.md"
 _DECISION_REF_RE = re.compile(r"\b[Dd]-(\d{2})\b")
 
 
-def _decision_headings(decisions_path=REPO_ROOT / "DECISIONS.md"):
-    """Return set of normalized decision ids (e.g. 'D-01') with headings in DECISIONS.md."""
-    text = Path(decisions_path).read_text(encoding="utf-8")
-    return {f"D-{m.group(1)}" for m in re.finditer(r"(?m)^## D-(\d{2}):", text)}
+def _decision_headings(decisions_dir=REPO_ROOT / "docs" / "decisions"):
+    """Return set of normalized decision ids (e.g. 'D-01') with headings in docs/decisions/*.md."""
+    ids = set()
+    for path in sorted(Path(decisions_dir).glob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        ids |= {f"D-{m.group(1)}" for m in re.finditer(r"(?m)^## D-(\d{2}):", text)}
+    return ids
 
 
 def _missing_decision_refs(markdown_text, valid_ids):
@@ -225,7 +228,7 @@ class DocsCommandsTests(unittest.TestCase):
             self.assertIn("expected exit 2, got 0", mismatch)
 
     def test_all_decision_links_resolve_in_decisions_md(self):
-        """Every D-NN reference in README.md and JUDGES.md resolves to a heading in DECISIONS.md."""
+        """Every D-NN reference in README.md and JUDGES.md resolves to a heading in docs/decisions/."""
         valid = _decision_headings()
         for path in (README_PATH, JUDGES_PATH):
             with self.subTest(doc=path.name):
