@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -284,6 +286,42 @@ class Phase8CorrectnessTests(unittest.TestCase):
             self.assertFalse(emit_path.exists())
             self.assertIn(emit.NOTHING_TO_WRITE_MSG, out_buf.getvalue())
             self.assertIn(emit.NOTHING_TO_WRITE_MSG, out_report.read_text(encoding="utf-8"))
+
+    def test_exit_calls_in_checked_code_never_look_like_a_pass(self):
+        """sys.exit and os._exit in a saver, a loader or at import exit 2 with one message."""
+        save = "def save(p, v):\n    open(p, 'w').write(str(v))\n"
+        load = "def load(p):\n    return int(open(p).read())\n"
+        cases = (
+            "import sys\nsys.exit(0)\n",
+            "import sys\ndef save(p, v):\n    sys.exit(0)\n" + load,
+            "import os\ndef save(p, v):\n    os._exit(0)\n" + load,
+            "import sys\n" + save + "def load(p):\n    sys.exit(0)\n",
+            "import sys\n" + save + "def load(p):\n    text = open(p).read()\n"
+            "    if not text:\n        sys.exit(0)\n    return int(text)\n",
+        )
+        for source in cases:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "exits.py"
+                path.write_text(source, encoding="utf-8")
+                # A subprocess, because an unrefused os._exit would end this test run.
+                done = subprocess.run(
+                    [sys.executable, "-m", "blackoutpy", "check", f"{path}:save", "load",
+                     "--old", "1", "--new", "2"],
+                    capture_output=True, text=True, timeout=60, check=False,
+                )
+                self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+                self.assertIn("blackoutpy: error:", done.stderr)
+
+    def test_oversized_json_input_is_a_usage_error(self):
+        """Too-deep or too-long JSON is reported as bad input, not as an internal error."""
+        for raw in ("[" * 100000 + "]" * 100000, "9" * 5000):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = cli.main(["check", "examples/gallery.py:s1_save", "load",
+                               "--old", raw, "--new", "2"])
+            self.assertEqual(rc, 2)
+            self.assertIn("invalid JSON for --old", err.getvalue())
+            self.assertNotIn("internal error", err.getvalue())
 
     def test_8_2_6_barrier_report_early_and_normal_keys_match(self):
         """barrier_report returns identical dict keys on early UNSAFE return and normal return."""

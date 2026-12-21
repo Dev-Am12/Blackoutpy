@@ -125,8 +125,8 @@ def _check_arity(func, func_name, expected_count, role):
 def _parse_json_arg(raw, flag):
     try:
         return json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise UsageError(f"invalid JSON for {flag}: {raw!r} ({exc.msg})") from None
+    except (ValueError, RecursionError) as exc:
+        raise UsageError(f"invalid JSON for {flag}: {raw!r} ({getattr(exc, 'msg', exc)})") from None
 
 
 def _load_json_value(raw, file_path, flag, file_flag):
@@ -140,8 +140,8 @@ def _load_json_value(raw, file_path, flag, file_flag):
         raise UsageError(f"could not decode {file_flag} file {file_path!r} as UTF-8: {exc.reason}") from None
     try:
         return json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise UsageError(f"invalid JSON in {file_flag} file {file_path!r} ({exc.msg})") from None
+    except (ValueError, RecursionError) as exc:
+        raise UsageError(f"invalid JSON in {file_flag} file {file_path!r} ({getattr(exc, 'msg', exc)})") from None
 
 
 def _split_spec(spec):
@@ -455,17 +455,21 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
     try:
         args = parser.parse_args(raw_args)
         json_mode = bool(getattr(args, "json", False))
-        if args.command == "check":
-            rc = _cmd_check(args)
-        elif args.command == "replay":
-            rc = _cmd_replay(args)
-        elif args.command == "demo":
-            rc = _demo_runner() if _demo_runner is not None else _cmd_demo(gal_path)
-        elif args.command == "corpus":
-            rc = _cmd_corpus(gal_path, gold_path)
-        else:
-            parser.print_usage(sys.stderr)
-            return 2
+        try:
+            if args.command == "check":
+                rc = _cmd_check(args)
+            elif args.command == "replay":
+                rc = _cmd_replay(args)
+            elif args.command == "demo":
+                rc = _demo_runner() if _demo_runner is not None else _cmd_demo(gal_path)
+            elif args.command == "corpus":
+                rc = _cmd_corpus(gal_path, gold_path)
+            else:
+                parser.print_usage(sys.stderr)
+                return 2
+        except SystemExit as exc:
+            # sys.exit(0) in checked code would otherwise end the run looking like a pass.
+            raise UsageError(f"the checked code called sys.exit({exc.code!r}); no verdict") from None
         sys.stdout.flush()
         return rc
     except KeyboardInterrupt:

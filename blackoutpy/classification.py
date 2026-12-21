@@ -32,6 +32,7 @@ _OS_PURE = (
 )
 
 _OS_REFUSED = {
+    "_exit": "it would end the run before any verdict; raise an exception instead",
     "abort": "aborts are not modelled",
     "add_dll_directory": "dynamic library loading is not modelled",
     "chdir": "changing working directory changes relative path mapping; pass full paths",

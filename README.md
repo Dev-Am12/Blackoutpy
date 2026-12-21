@@ -160,7 +160,7 @@ world fails. Setup files are embedded in it. Run it where `blackoutpy` can be im
 set to this repository:
 
 ```text
-python -m blackoutpy check examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}' --emit-test test_saver.py
+python -m blackoutpy check examples/gallery.py:s1_save load --old '{"a": 1}' --new '{"a": 2}' --emit-test test_regression.py
 ```
 
 ## What it checks
@@ -265,7 +265,7 @@ The rules are written down in [docs/MODEL.md](docs/MODEL.md) before any code exi
 <!-- BEGIN stats-block -->
 | measure | value | source |
 | --- | --- | --- |
-| Test methods | 371 | `tests/` |
+| Test methods | 373 | `tests/` |
 | Hostile and edge-case inputs | 63 | `hostile/` |
 | Golden savers with hand-checked verdicts | 9 | `tests/golden_verdicts.json` |
 | Random logs compared with the second enumerator | 5000 | `evidence/ref_diff_full.json` |
@@ -276,9 +276,6 @@ The rules are written down in [docs/MODEL.md](docs/MODEL.md) before any code exi
 <!-- END stats-block -->
 
 Each layer, and what it does and does not show, is described in [docs/VERIFICATION.md](docs/VERIFICATION.md).
-
-All CI checks are green; any failed or errored job on GitHub Actions is likely due to cancelled tests from runner
-container unavailability.
 
 ## Blind sets
 
