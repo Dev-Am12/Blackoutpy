@@ -282,6 +282,49 @@ class FinalHardeningTests(unittest.TestCase):
         self.assertEqual(dup_err.getvalue().count("could not write output"), 1, msg=dup_err.getvalue())
         self.assertNotIn("internal error", dup_err.getvalue())
 
+        # Non-stdout OSError inside demo/corpus must not be mislabelled as an output error.
+        def _failing_demo():
+            raise OSError("simulated gallery/read failure")
+
+        non_out_err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(non_out_err):
+            rc = cli.main(["demo"], _demo_runner=_failing_demo)
+        self.assertEqual(rc, 2, msg=non_out_err.getvalue())
+        self.assertNotIn("could not write output", non_out_err.getvalue())
+        self.assertIn("internal error: OSError: simulated gallery/read failure", non_out_err.getvalue())
+
+        corpus_err = io.StringIO()
+        with mock.patch.object(Path, "read_text", side_effect=OSError("simulated golden read failure")):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(corpus_err):
+                rc = cli.main(["corpus"])
+        self.assertEqual(rc, 2, msg=corpus_err.getvalue())
+        self.assertNotIn("could not write output", corpus_err.getvalue())
+        self.assertIn("internal error: OSError: simulated golden read failure", corpus_err.getvalue())
+
+        # Actual stdout.write ENOSPC and BrokenPipeError during demo still behave cleanly.
+        class _FailWriteStdout(io.StringIO):
+            def __init__(self, exc):
+                super().__init__()
+                self._exc = exc
+
+            def write(self, _text):
+                raise self._exc
+
+        w_enospc_err = io.StringIO()
+        with contextlib.redirect_stdout(_FailWriteStdout(OSError(errno.ENOSPC, "No space left on device"))), \
+                contextlib.redirect_stderr(w_enospc_err):
+            rc = cli.main(["demo"])
+        self.assertEqual(rc, 2, msg=w_enospc_err.getvalue())
+        self.assertEqual(w_enospc_err.getvalue().count("could not write output"), 1, msg=w_enospc_err.getvalue())
+        self.assertNotIn("internal error", w_enospc_err.getvalue())
+
+        w_pipe_err = io.StringIO()
+        with contextlib.redirect_stdout(_FailWriteStdout(BrokenPipeError("broken pipe"))), \
+                contextlib.redirect_stderr(w_pipe_err):
+            rc = cli.main(["demo"])
+        self.assertEqual(rc, 0, msg=w_pipe_err.getvalue())
+        self.assertEqual(w_pipe_err.getvalue(), "")
+
     def test_p0_posix_dev_full_stdout(self):
         """POSIX /dev/full in text and JSON mode exits 2 once with no internal error or exit 120."""
         if not os.path.exists("/dev/full"):

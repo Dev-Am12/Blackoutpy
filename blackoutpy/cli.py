@@ -331,9 +331,7 @@ def _cmd_demo(gallery_path):
     for label, a_text, d_text in rows:
         lines.append(f"  {label:<{name_w}}{a_text:<{atom_w}}{d_text}")
     lines.append("")
-    sys.stdout.write("\n".join(lines) + "\n")
-    sys.stdout.write(s1_report.text)
-    sys.stdout.write(DEMO_HINT + "\n")
+    _write_stdout("\n".join(lines) + "\n" + s1_report.text + DEMO_HINT + "\n")
     return 0
 
 
@@ -402,11 +400,11 @@ def _cmd_corpus(gallery_path, golden_path):
         mismatches = _diff_golden_columns(actual, by_id[sid]["expected"])
         if not mismatches:
             matches += 1
-            sys.stdout.write(f"{sid}  {title}  match\n")
+            _write_stdout(f"{sid}  {title}  match\n")
         else:
-            sys.stdout.write(f"{sid}  {title}  MISMATCH {', '.join(mismatches)}\n")
+            _write_stdout(f"{sid}  {title}  MISMATCH {', '.join(mismatches)}\n")
 
-    sys.stdout.write(f"corpus: {matches} of {len(ids)} match the golden verdicts\n")
+    _write_stdout(f"corpus: {matches} of {len(ids)} match the golden verdicts\n")
     return 0 if matches == len(ids) else 1
 
 
@@ -428,13 +426,15 @@ def _silence_broken_pipe():
         pass
 
 
-def _run_with_stdout_guard(fn):
+class _StdoutWriteError(Exception):
+    """Sentinel wrapping an OSError originating from stdout write or flush."""
+
+
+def _write_stdout(text=None):
     try:
-        rc = fn()
-        sys.stdout.flush()
-        return rc
+        sys.stdout.flush() if text is None else sys.stdout.write(text)
     except OSError as exc:
-        return _handle_stdout_oserror(exc, 0)
+        raise _StdoutWriteError(exc) from None
 
 
 def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
@@ -458,13 +458,16 @@ def main(argv=None, *, gallery_path=None, golden_path=None, _demo_runner=None):
             elif args.command == "replay":
                 rc = _cmd_replay(args)
             elif args.command == "demo":
-                fn = _demo_runner if _demo_runner is not None else lambda: _cmd_demo(gal_path)
-                rc = _run_with_stdout_guard(fn)
+                rc = _demo_runner() if _demo_runner is not None else _cmd_demo(gal_path)
+                _write_stdout()
             elif args.command == "corpus":
-                rc = _run_with_stdout_guard(lambda: _cmd_corpus(gal_path, gold_path))
+                rc = _cmd_corpus(gal_path, gold_path)
+                _write_stdout()
             else:
                 parser.print_usage(sys.stderr)
                 return 2
+        except _StdoutWriteError as wrapped:
+            return _handle_stdout_oserror(wrapped.args[0], 0)
         except SystemExit as exc:
             # sys.exit(0) in checked code would otherwise end the run looking like a pass.
             raise UsageError(f"the checked code called sys.exit({exc.code!r}); no verdict") from None
