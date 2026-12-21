@@ -240,7 +240,7 @@ def _cmd_check(args):
         if args.barriers and fsync_fail is not None:
             raise UsageError("--barriers cannot be combined with --fsync-fail")
         if args.emit_test is not None:
-            emit.validate_emit_path(args.emit_test)
+            emit.validate_emit_path(args.emit_test, args.save, args.load)
         setup_files = _load_setup_files(args.setup_file)
         report = check_saver(
             save_fn,
@@ -263,7 +263,7 @@ def _cmd_check(args):
                 args.emit_test, report, args.save, args.load,
                 old_val=old_val, new_val=new_val, order=args.order,
                 model=args.model, torn=args.torn, fsync_fail=fsync_fail,
-                seed=args.seed,
+                seed=args.seed, setup_files=setup_files, timeout=timeout,
             )
     finally:
         for k in list(sys.modules):

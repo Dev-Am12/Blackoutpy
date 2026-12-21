@@ -102,3 +102,16 @@ Judgment calls from the last hardening pass. Back to the [index](../../DECISIONS
   - Leaving `patch.py` and `cli.py` intact and raising the size guideline: rejected because splitting cohesive responsibilities keeps both modules easy to audit without changing behaviour.
   - Editing `tests/test_shutil_modules.py` to import from `patch_stubs`: rejected to stay strictly within the allowed file list and keep internal test imports compatible.
 - **Consequences:** All four split modules stay at or below 500 lines, replacement installation order and CLI output remain byte-identical, and `tempdir.py` / `readcalls.py` use only public `Vfs` and `FakeFds` methods.
+
+## D-86: An emitted test must run wherever the check ran
+
+- **Decision:** `--emit-test` embeds setup files (as hex inside the JSON text) and a non-default `--timeout`. A `FILE.py`
+  spec that has no relative path from the output file (another Windows drive) is refused before the check runs.
+- **Context:** A test emitted after `--setup-file` could never pass, and the cross-drive refusal came after the check,
+  so the finished report was never printed.
+- **Alternatives rejected:**
+  - Embedding an absolute path for the other-drive case: rejected because the file would not be portable.
+  - Refusing `--emit-test` together with `--setup-file`: rejected because savers that need prior content are the ones
+    most in need of a regression test.
+- **Consequences:** Emitted tests reproduce the checked scenario. Other-drive layouts need the module form or an output
+  path on the saver's drive.

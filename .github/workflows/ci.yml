@@ -61,3 +61,5 @@ jobs:
           [System.IO.File]::WriteAllText($newFile, '{"a": 2}', [System.Text.UTF8Encoding]::new($false))
           cmd /c "python -m blackoutpy check examples/gallery.py:s1_save load --old-file `"$oldFile`" --new-file `"$newFile`""
           if ($LASTEXITCODE -ne 1) { throw "cmd S1 --old-file command exited $LASTEXITCODE (expected 1)" }
+          # GitHub ends a powershell step with `exit $LASTEXITCODE`; the expected 1 would fail it.
+          exit 0

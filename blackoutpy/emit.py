@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from blackoutpy.errors import UsageError
+from blackoutpy.limits import DEFAULT_WORKLOAD_TIMEOUT
 
 
 NOTHING_TO_WRITE_MSG = "emit-test: nothing to write, no failing world"
@@ -66,12 +67,17 @@ def _module_loader_expr(left, out_path):
     return f"importlib.import_module({left!r})", False
 
 
-def validate_emit_path(target_path):
-    """Ensure target_path is a non-empty path that does not already exist."""
+def validate_emit_path(target_path, save_spec=None, load_spec=None):
+    """Ensure target_path is new and can reach any FILE.py spec by a relative path."""
     if not isinstance(target_path, str) or not target_path.strip():
         raise UsageError("emit-test: output path must not be empty")
     if os.path.lexists(target_path):
         raise UsageError(f"emit-test: {target_path} already exists; choose a new file path")
+    if save_spec is not None:
+        save_left, _, load_left, _ = _parse_spec_sides(save_spec, load_spec)
+        for left in (save_left, load_left):
+            if _is_file_spec(left):
+                _relative_parts(left, target_path)
     return target_path
 
 
@@ -126,6 +132,20 @@ def _header_lines(needs_file_loader):
     return lines
 
 
+def _optional_args(values):
+    """Return check_saver keyword lines needed only for non-default options."""
+    lines = []
+    if values["setup_files"]:
+        hexed = {name: data.hex() for name, data in values["setup_files"].items()}
+        lines.append(
+            "            setup_files={name: bytes.fromhex(text) for name, text in "
+            f"{_json_expr(hexed)}.items()}},"
+        )
+    if values["timeout"] != DEFAULT_WORKLOAD_TIMEOUT:
+        lines.append(f"            timeout={_json_expr(values['timeout'])},")
+    return lines
+
+
 def _body_lines(save_expr, save_name, load_expr, load_name, values):
     lines = [
         "class EmittedBlackoutpyTest(unittest.TestCase):",
@@ -155,6 +175,7 @@ def _body_lines(save_expr, save_name, load_expr, load_name, values):
         f"            torn={_json_expr(values['torn'])},",
         f"            fsync_fail={_json_expr(values['fsync_fail'])},",
         f"            seed={_json_expr(values['seed'])},",
+        *_optional_args(values),
         "        )",
         "        self.assertEqual(report.exit_code, 0, msg=report.text)",
         "",
@@ -178,6 +199,8 @@ def render_emitted_test(
     torn,
     fsync_fail,
     seed,
+    setup_files=None,
+    timeout=DEFAULT_WORKLOAD_TIMEOUT,
 ):
     """Render deterministic, self-contained unittest source for the given check."""
     save_left, save_name, load_left, load_name = _parse_spec_sides(save_spec, load_spec)
@@ -195,6 +218,8 @@ def render_emitted_test(
         "torn": torn,
         "fsync_fail": fsync_fail,
         "seed": seed,
+        "setup_files": setup_files,
+        "timeout": timeout,
     }
     lines = _header_lines(save_is_file or load_is_file)
     lines.extend(_body_lines(save_expr, save_name, load_expr, load_name, values))
@@ -227,6 +252,8 @@ def emit_if_failed(
     torn,
     fsync_fail,
     seed,
+    setup_files=None,
+    timeout=DEFAULT_WORKLOAD_TIMEOUT,
 ):
     """Write a regression test on exit_code 1, or return the no-failure notice."""
     if report.exit_code != 1:
@@ -242,6 +269,8 @@ def emit_if_failed(
         torn=torn,
         fsync_fail=fsync_fail,
         seed=seed,
+        setup_files=setup_files,
+        timeout=timeout,
     )
     write_emitted_test(target_path, content)
     return None
