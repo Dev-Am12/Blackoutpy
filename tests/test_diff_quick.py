@@ -1,10 +1,11 @@
 """Quick differential tests comparing blackoutpy.enumerate with tools/ref_enumerator.py."""
 
+import random
 import unittest
 from unittest import mock
 
 import blackoutpy.enumerate as prod_enum
-from blackoutpy.model import SECTOR_SIZE, split_path
+from blackoutpy.model import SECTOR_SIZE, load_oplog, split_path
 import blackoutpy.worlds as prod_worlds
 from tools import diff_reference
 
@@ -127,6 +128,63 @@ class DiffReferenceQuickTests(unittest.TestCase):
         self.assertGreater(summary["differences"], 0)
         self.assertIsNotNone(summary["first_diff"])
         self.assertEqual(summary["first_diff"]["profile"], "namespace")
+
+    def test_coverage_guard_all_calls_barriers_tears_and_control(self):
+        """300 quick diff logs cover every call kind, forced units, tears, fsyncdir, and fail."""
+        def _collect(num_logs, seed=diff_reference.DEFAULT_SEED):
+            rng = random.Random(seed)
+            calls = set()
+            forced = tearable = fsyncdir = failed_fsync = 0
+            for _ in range(num_logs):
+                chosen_profile = rng.choice(diff_reference.PROFILES)
+                raw_log, _obs = diff_reference.generate_oplog(rng, profile=chosen_profile)
+                for call in raw_log["calls"]:
+                    calls.add(call["call"])
+                    if call["call"] == "fsyncdir":
+                        fsyncdir += 1
+                    if call.get("fail"):
+                        failed_fsync += 1
+                loaded = load_oplog(raw_log)
+                for k in range(len(loaded.calls) + 1):
+                    units = prod_worlds.build_units(loaded, k)
+                    if any(u.forced for u in units):
+                        forced += 1
+                    if any(u.tear_points for u in units):
+                        tearable += 1
+            return {
+                "calls": calls,
+                "forced": forced,
+                "tearable": tearable,
+                "fsyncdir": fsyncdir,
+                "failed_fsync": failed_fsync,
+            }
+
+        def _missing(cov):
+            items = sorted(set(diff_reference.CALL_VOCAB) - cov["calls"])
+            if cov["forced"] == 0:
+                items.append("forced_unit")
+            if cov["tearable"] == 0:
+                items.append("torn_world")
+            if cov["fsyncdir"] == 0:
+                items.append("fsyncdir_call")
+            if cov["failed_fsync"] == 0:
+                items.append("failed_fsync")
+            return items
+
+        cov = _collect(300)
+        self.assertEqual(_missing(cov), [], msg=f"missing diff coverage: {_missing(cov)} ({cov})")
+
+        # Known-bad control: stripping 'fsyncdir' from generated logs is caught naming 'fsyncdir'.
+        orig_gen = diff_reference.generate_oplog
+
+        def _no_fsyncdir(rng, profile="mixed"):
+            raw, obs = orig_gen(rng, profile=profile)
+            raw = {"setup": raw["setup"], "calls": [c for c in raw["calls"] if c["call"] != "fsyncdir"]}
+            return raw, obs
+
+        with mock.patch.object(diff_reference, "generate_oplog", side_effect=_no_fsyncdir):
+            ctrl = _collect(300)
+        self.assertIn("fsyncdir", _missing(ctrl))
 
 
 if __name__ == "__main__":

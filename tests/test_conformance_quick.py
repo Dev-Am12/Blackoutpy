@@ -438,6 +438,35 @@ class ConformanceQuickTests(unittest.TestCase):
             _, div = cp.compare_program(steps)
             self.assertIsNone(div, msg=f"unbuffered mode mismatch: {div}")
 
+    def test_J_all_platform_step_kinds_appear_and_removal_control(self):
+        """Every step kind conformance can emit on this platform appears; dropping one fails."""
+        common_kinds = {
+            "close", "exists", "flush", "isdir", "isfile", "listdir", "makedirs", "mkdir",
+            "open", "os_close", "os_fsync", "os_ftruncate", "os_lseek", "os_open", "os_read",
+            "os_truncate", "os_write", "read", "readline", "rename", "replace", "rmdir",
+            "scandir", "seek", "stat_size", "tell", "truncate", "unlink", "walk", "write",
+        }
+        expected = common_kinds | ({"fsyncdir", "os_pread", "os_pwrite"} if os.name == "posix" else set())
+
+        def _missing(summary):
+            present = {kind for kind, count in summary["step_counts"].items() if count > 0}
+            return sorted(expected - present)
+
+        summary = conformance.run_conformance(programs=40, seed=20261219)
+        self.assertEqual(summary["unexpected_divergences"], [])
+        self.assertEqual(_missing(summary), [], msg=f"missing step kinds: {_missing(summary)}")
+
+        # Known-bad control: dropping 'walk' from generated programs is caught naming 'walk'.
+        orig_gen = cp.generate_program
+
+        def _no_walk(rng, is_windows=False):
+            steps, excluded = orig_gen(rng, is_windows=is_windows)
+            return [s for s in steps if s["op"] != "walk"], excluded
+
+        with mock.patch.object(cp, "generate_program", side_effect=_no_walk):
+            ctrl = conformance.run_conformance(programs=40, seed=20261219)
+        self.assertIn("walk", _missing(ctrl))
+
 
 if __name__ == "__main__":
     unittest.main()
