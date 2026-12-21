@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import time
 import unittest
@@ -270,10 +271,12 @@ class Phase8CorrectnessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out_report = Path(tmp) / "report.txt"
             emit_path = Path(tmp) / "unused_test.py"
+            # A relative path to the saver cannot cross Windows drives, so keep both in tmp.
+            saver_file = shutil.copy("examples/gallery.py", Path(tmp) / "gallery.py")
             out_buf = io.StringIO()
             with contextlib.redirect_stdout(out_buf):
                 rc = cli.main([
-                    "check", "examples/gallery.py:s5_save", "load",
+                    "check", f"{saver_file}:s5_save", "load",
                     "--old", '{"a": 1}', "--new", '{"a": 2}',
                     "--emit-test", str(emit_path), "--out", str(out_report),
                 ])
